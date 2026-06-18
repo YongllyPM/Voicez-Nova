@@ -1,0 +1,94 @@
+# Voicez Nova
+
+**Version Beta** — Creado por YongllyPM
+
+Voicez Nova es una aplicación de escritorio para Windows que permite convertir conversaciones de texto a audio, asignando diferentes voces SAPI5 a cada personaje. Ideal para crear diálogos, narraciones y contenido multimedia multipersonaje de forma gratuita y 100% local.
+
+## Características
+
+- **Conversaciones multipersonaje**: Escribe `Nombre: texto` y el programa detecta automáticamente los personajes.
+- **Asignación de voces**: Selecciona una voz SAPI5 distinta para cada personaje.
+- **Vista previa**: Escucha la conversación antes de exportar.
+- **Control de velocidad**: Ajusta la velocidad de lectura (-10 a +10).
+- **Exportar a audio**: Genera un archivo WAV con todas las voces.
+- **Gestión de voces**: Detecta las voces instaladas y te guía para instalar más desde fuentes gratuitas (RHVoice, NaturalVoiceSAPIAdapter, etc.).
+- **Sin conexión**: No requiere internet para funcionar (solo para descargar voces).
+- **Gratuito**: Completamente libre y sin limitaciones.
+
+## Requisitos
+
+- Windows 10 u 11 (64 bits)
+- Python 3.12+ (se instala automáticamente con el instalador)
+- pywin32 (se instala automáticamente con el instalador)
+- Al menos una voz SAPI5 instalada (Windows incluye Microsoft David y Zira)
+
+## Instalación
+
+1. Descarga la carpeta `Voicez-Nova`.
+2. Ejecuta **`Instalar Voicez Nova.bat`** como administrador (haz clic derecho > "Ejecutar como administrador").
+3. El instalador verificará Python, instalará dependencias y creará un acceso directo en el escritorio.
+4. Usa el acceso directo **"Voicez Nova"** para abrir la aplicación.
+
+### Instalación manual (sin el instalador)
+
+Si ya tienes Python y pywin32:
+
+```
+cd C:\Users\LENOVO\Desktop\Voicez-Nova
+python voicez_nova.py
+```
+
+## Cómo usar
+
+1. Escribe la conversación en el área de texto usando el formato:
+```
+Pedro: Hola, ¿cómo estás?
+María: Bien, ¿y tú?
+Pedro: Muy bien, gracias.
+```
+2. Presiona **"Detectar personajes"**.
+3. Asigna una voz a cada personaje desde los menús desplegables.
+4. Usa **"Reproducir"** para escuchar la conversación.
+5. Ajusta la **velocidad** con el deslizador.
+6. Presiona **"Generar audio"** para guardar como WAV.
+
+## Gestión de voces
+
+Presiona el botón **"Gestionar voces"** para:
+- Ver las voces SAPI5 instaladas en tu sistema.
+- Escuchar una vista previa de cada voz.
+- Acceder a fuentes gratuitas para instalar más voces:
+  - **RHVoice**: Voces naturales en múltiples idiomas.
+  - **NaturalVoiceSAPIAdapter**: Convierte las voces de Microsoft Edge a SAPI5.
+  - **Voces de Windows**: Instala desde Configuración de Windows.
+
+## Desinstalación
+
+Ejecuta **`Desinstalar Voicez Nova.bat`** como administrador. Esto eliminará los archivos instalados y los accesos directos, pero conservará Python, las dependencias y las voces instaladas.
+
+## Estructura del proyecto
+
+```
+Voicez-Nova/
+├── voicez_nova.py              # Aplicación principal
+├── Instalar Voicez Nova.bat     # Instalador
+├── Desinstalar Voicez Nova.bat  # Desinstalador
+├── install.ps1                  # Script de instalación
+├── uninstall.ps1                # Script de desinstalación
+├── Voicez Nova.bat              # Lanzador
+├── nova-voice-AY3VKs1Z.ico      # Icono
+└── README.md                    # Este archivo
+```
+
+## Notas
+
+- Los archivos de audio se generan en formato WAV (no MP3).
+- La calidad del audio depende de las voces SAPI5 instaladas.
+- Para mejores voces en español, se recomienda instalar RHVoice.
+
+## Licencia
+
+- **Uso personal**: Permitido y gratuito.
+- **Forks y modificaciones**: Permitidos para uso personal.
+- **Comercialización**: Prohibida sin autorización expresa del autor (YongllyPM).
+- **Comercialización oficial**: Solo YongllyPM puede comercializar este software.
