@@ -49,6 +49,8 @@ Write-Host "[3/4] Instalando Voicez Nova..." -ForegroundColor Yellow
 try {
     if (-not (Test-Path $AppDir)) { New-Item -ItemType Directory -Path $AppDir -Force | Out-Null }
     Copy-Item -Path $ScriptPath -Destination $AppDir -Force
+    $IconSrc = Join-Path $PSScriptRoot "logo.ico"
+    if (Test-Path $IconSrc) { Copy-Item -Path $IconSrc -Destination $AppDir -Force }
 
     $batContent = '@echo off' + [Environment]::NewLine + `
                   "cd /d `"$AppDir`"" + [Environment]::NewLine + `
@@ -60,7 +62,7 @@ try {
     $lnk.TargetPath = Join-Path $AppDir "Voicez Nova.bat"
     $lnk.WorkingDirectory = $AppDir
     $lnk.Description = "Voicez Nova - Conversaciones multipersonaje"
-    $iconPath = Join-Path $PSScriptRoot "nova-voice-AY3VKs1Z.ico"
+    $iconPath = Join-Path $PSScriptRoot "logo.ico"
     if (Test-Path $iconPath) { $lnk.IconLocation = $iconPath }
     $lnk.Save()
 

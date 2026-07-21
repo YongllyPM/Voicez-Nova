@@ -76,7 +76,7 @@ Voicez-Nova/
 ├── install.ps1                  # Script de instalación
 ├── uninstall.ps1                # Script de desinstalación
 ├── Voicez Nova.bat              # Lanzador
-├── nova-voice-AY3VKs1Z.ico      # Icono
+├── logo.ico                      # Icono
 └── README.md                    # Este archivo
 ```
 

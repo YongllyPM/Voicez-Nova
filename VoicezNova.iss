@@ -2,7 +2,7 @@
 ; Creado por YongllyPM
 
 #define MyAppName "Voicez Nova"
-#define MyAppVersion "1.0.0"
+#define MyAppVersion "1.0.1"
 #define MyAppPublisher "YongllyPM"
 #define MyAppURL "https://github.com/YongllyPM/Voicez-Nova"
 #define MyAppExeName "VoicezNova.exe"
@@ -20,7 +20,7 @@ DefaultGroupName={#MyAppName}
 AllowNoIcons=yes
 OutputDir=installer
 OutputBaseFilename=VoicezNova_Setup_v{#MyAppVersion}
-SetupIconFile=nova-voice-AY3VKs1Z.ico
+SetupIconFile=logo.ico
 Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
@@ -37,7 +37,7 @@ Name: "startmenuicon"; Description: "Crear acceso directo en el menu de inicio";
 
 [Files]
 Source: "dist\{#MyAppExeName}"; DestDir: "{app}"; Flags: ignoreversion
-Source: "nova-voice-AY3VKs1Z.ico"; DestDir: "{app}"; Flags: ignoreversion
+Source: "logo.ico"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; Tasks: startmenuicon

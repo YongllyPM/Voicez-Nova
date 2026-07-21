@@ -6,6 +6,7 @@ import os
 import sys
 import urllib.request
 import subprocess
+import ctypes
 from collections import OrderedDict
 
 try:
@@ -30,6 +31,7 @@ class VoicezNova:
         self.character_vars = {}
         self.rate = 0
         self.playback_stop = False
+        self.skip_requested = False
         self.detect_voices()
 
         self.build_gui()
@@ -172,21 +174,56 @@ class VoicezNova:
         tk.Label(speed_frame, text="Velocidad:", font=("Segoe UI", 9, "bold"),
                  bg="#1e1e1e", fg="#808080").pack(side=tk.LEFT, padx=(0, 6))
 
-        self.rate_slider = tk.Scale(speed_frame, from_=-10, to=10, orient=tk.HORIZONTAL,
-                                     resolution=1, showvalue=True,
-                                     bg="#1e1e1e", fg="#d4d4d4", highlightthickness=0,
-                                     troughcolor="#3a3a3a", activebackground="#569cd6",
-                                     font=("Segoe UI", 8), length=200,
-                                     command=self.on_rate_change)
-        self.rate_slider.set(0)
-        self.rate_slider.pack(side=tk.LEFT, padx=(0, 10))
+        self.speed_entries = []
+        for i in range(-10, 11):
+            if i == -10:
+                label = "Lento (-10)"
+            elif i == 0:
+                label = "Normal (0) \u2605"
+            elif i == 10:
+                label = "R\u00e1pido (+10)"
+            else:
+                label = str(i)
+            self.speed_entries.append((i, label))
 
-        tk.Label(speed_frame, text="Lenta", font=("Segoe UI", 8),
-                 bg="#1e1e1e", fg="#808080").pack(side=tk.LEFT, padx=(0, 2))
-        tk.Label(speed_frame, text="Normal", font=("Segoe UI", 8),
-                 bg="#1e1e1e", fg="#808080").pack(side=tk.LEFT, padx=(0, 2))
-        tk.Label(speed_frame, text="Rapida", font=("Segoe UI", 8),
-                 bg="#1e1e1e", fg="#808080").pack(side=tk.LEFT)
+        self.rate_var = tk.StringVar()
+        self.speed_combo = ttk.Combobox(speed_frame, textvariable=self.rate_var,
+                                         values=[l for _, l in self.speed_entries],
+                                         state="readonly", font=("Segoe UI", 9), width=22)
+        self.speed_combo.current(10)
+        self.speed_combo.pack(side=tk.LEFT, padx=(0, 10))
+        self.speed_combo.bind("<<ComboboxSelected>>", self.on_rate_change)
+
+        self.lbl_speed_rec = tk.Label(speed_frame, text="\u2605 Recomendada",
+                                       font=("Segoe UI", 7), bg="#1e1e1e", fg="#2ecc71")
+        self.lbl_speed_rec.pack(side=tk.LEFT)
+
+        progress_frame = tk.Frame(main_frame, bg="#1e1e1e")
+        progress_frame.pack(fill=tk.X, pady=(0, 6))
+
+        tk.Label(progress_frame, text="Progreso:", font=("Segoe UI", 9, "bold"),
+                 bg="#1e1e1e", fg="#808080").pack(side=tk.LEFT, padx=(0, 6))
+
+        self.progress_bar = ttk.Progressbar(progress_frame, length=200, mode='determinate')
+        self.progress_bar.pack(side=tk.LEFT, padx=(0, 6))
+
+        self.lbl_progress = tk.Label(progress_frame, text="0 / 0", font=("Segoe UI", 9),
+                                      bg="#1e1e1e", fg="#808080", width=10)
+        self.lbl_progress.pack(side=tk.LEFT, padx=(0, 6))
+
+        self.btn_prev_line = tk.Button(progress_frame, text="\u25C0 Anterior", width=10,
+                                        command=self.skip_prev,
+                                        bg="#3a3a3a", fg="#d4d4d4", font=("Segoe UI", 9),
+                                        relief=tk.FLAT, cursor="hand2", padx=0, pady=0,
+                                        state=tk.DISABLED)
+        self.btn_prev_line.pack(side=tk.LEFT, padx=(0, 4))
+
+        self.btn_next_line = tk.Button(progress_frame, text="Siguiente \u25B6", width=10,
+                                        command=self.skip_next,
+                                        bg="#3a3a3a", fg="#d4d4d4", font=("Segoe UI", 9),
+                                        relief=tk.FLAT, cursor="hand2", padx=0, pady=0,
+                                        state=tk.DISABLED)
+        self.btn_next_line.pack(side=tk.LEFT)
 
         assign_frame = tk.LabelFrame(main_frame, text=" Asignar voces a personajes ",
                                      font=("Segoe UI", 10), bg="#1e1e1e", fg="#569cd6",
@@ -490,8 +527,49 @@ class VoicezNova:
     def set_status(self, msg):
         self.lbl_status.config(text=msg)
 
-    def on_rate_change(self, value):
-        self.rate = int(value)
+    def on_rate_change(self, event=None):
+        selected = self.rate_var.get()
+        for val, label in self.speed_entries:
+            if label == selected:
+                self.rate = val
+                break
+
+    def update_progress_ui(self, current, total):
+        if total > 0:
+            self.progress_bar["maximum"] = total
+            self.progress_bar["value"] = current
+            self.lbl_progress.config(text=f"{current} / {total}")
+        else:
+            self.progress_bar["value"] = 0
+            self.lbl_progress.config(text="0 / 0")
+
+    def skip_prev(self):
+        if not hasattr(self, 'current_line_idx') or self.current_line_idx <= 0:
+            return
+        self.skip_to_idx = self.current_line_idx - 1
+        self.skip_requested = True
+
+    def skip_next(self):
+        if not hasattr(self, 'current_line_idx') or self.current_line_idx >= len(self.parsed_lines) - 1:
+            return
+        self.skip_to_idx = self.current_line_idx + 1
+        self.skip_requested = True
+
+    def highlight_line(self, line_idx):
+        self.txt_output.config(state=tk.NORMAL)
+        self.txt_output.tag_remove("current", "1.0", tk.END)
+        if 0 <= line_idx < len(self.parsed_lines):
+            start = f"{line_idx + 1}.0"
+            end = f"{line_idx + 2}.0"
+            self.txt_output.tag_add("current", start, end)
+            self.txt_output.tag_config("current", background="#094771")
+            self.txt_output.see(start)
+        self.txt_output.config(state=tk.DISABLED)
+
+    def clear_line_highlight(self):
+        self.txt_output.config(state=tk.NORMAL)
+        self.txt_output.tag_remove("current", "1.0", tk.END)
+        self.txt_output.config(state=tk.DISABLED)
 
     def play_conversation(self):
         if not SAPI_AVAILABLE:
@@ -503,8 +581,13 @@ class VoicezNova:
                 return
 
         self.playback_stop = False
+        self.skip_requested = False
+        self.current_line_idx = 0
         self.btn_play.config(state=tk.DISABLED)
         self.btn_stop.config(state=tk.NORMAL)
+        self.btn_prev_line.config(state=tk.NORMAL)
+        self.btn_next_line.config(state=tk.NORMAL)
+        self.update_progress_ui(0, len(self.parsed_lines))
         self.set_status("Reproduciendo...")
 
         t = threading.Thread(target=self._play_thread, daemon=True)
@@ -512,6 +595,7 @@ class VoicezNova:
 
     def stop_playback(self):
         self.playback_stop = True
+        self.skip_requested = False
         self.set_status("Reproduccion detenida.")
 
     def _play_thread(self):
@@ -529,10 +613,25 @@ class VoicezNova:
                             voice_map[char] = vid
                             break
 
+            total = len(self.parsed_lines)
+            self.current_line_idx = 0
             current_voice = None
-            for name, dialogue in self.parsed_lines:
+
+            while self.current_line_idx < total:
                 if self.playback_stop:
                     break
+
+                if self.skip_requested:
+                    self.skip_requested = False
+                    self.playback_stop = False
+                    self.current_line_idx = self.skip_to_idx
+                    continue
+
+                name, dialogue = self.parsed_lines[self.current_line_idx]
+
+                self.root.after(0, lambda i=self.current_line_idx: self.highlight_line(i))
+                self.root.after(0, lambda i=self.current_line_idx, t=total: self.update_progress_ui(i, t))
+
                 if name and name in voice_map:
                     vid = voice_map[name]
                     if vid != current_voice:
@@ -542,11 +641,18 @@ class VoicezNova:
                                 speaker.Voice = all_voices.Item(i)
                                 break
                         current_voice = vid
+
+                if dialogue.strip():
                     speaker.Speak(dialogue, 1)
                     speaker.WaitUntilDone(30000)
-                elif dialogue.strip():
-                    speaker.Speak(dialogue, 1)
-                    speaker.WaitUntilDone(30000)
+
+                if self.skip_requested:
+                    self.skip_requested = False
+                    self.current_line_idx = self.skip_to_idx
+                else:
+                    self.current_line_idx += 1
+
+                self.root.after(0, lambda i=self.current_line_idx, t=total: self.update_progress_ui(i, t))
 
             speaker = None
             if not self.playback_stop:
@@ -558,6 +664,10 @@ class VoicezNova:
         finally:
             self.root.after(0, lambda: self.btn_play.config(state=tk.NORMAL))
             self.root.after(0, lambda: self.btn_stop.config(state=tk.DISABLED))
+            self.root.after(0, lambda: self.btn_prev_line.config(state=tk.DISABLED))
+            self.root.after(0, lambda: self.btn_next_line.config(state=tk.DISABLED))
+            self.root.after(0, lambda: self.clear_line_highlight())
+            self.root.after(0, lambda: self.update_progress_ui(0, 0))
             try:
                 pythoncom.CoUninitialize()
             except Exception:
@@ -740,7 +850,30 @@ class VoiceManagerWindow:
         webbrowser.open("https://www.cross-plus-a.com/voice.htm")
 
 
+def set_app_icon(root):
+    icon_path = os.path.join(os.path.dirname(__file__), "logo.ico")
+    if not os.path.exists(icon_path) and hasattr(sys, '_MEIPASS'):
+        icon_path = os.path.join(sys._MEIPASS, "logo.ico")
+    if os.path.exists(icon_path):
+        try:
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(
+                "YongllyPM.VoicezNova.1"
+            )
+            root.iconbitmap(icon_path)
+        except Exception:
+            try:
+                hwnd = ctypes.windll.user32.GetParent(root.winfo_id())
+                hicon = ctypes.windll.user32.LoadImageW(
+                    None, icon_path, 1, 0, 0, 0x00000010
+                )
+                if hicon:
+                    ctypes.windll.user32.SendMessageW(hwnd, 0x0080, 0, hicon)
+                    ctypes.windll.user32.SendMessageW(hwnd, 0x0080, 1, hicon)
+            except Exception:
+                pass
+
 if __name__ == "__main__":
     root = tk.Tk()
+    set_app_icon(root)
     app = VoicezNova(root)
     root.mainloop()

@@ -20,7 +20,7 @@ echo.
 :: Step 2: Build executable
 echo [2/3] Compilando ejecutable...
 if exist dist rmdir /s /q dist
-pyinstaller --onefile --windowed --icon="nova-voice-AY3VKs1Z.ico" --name "VoicezNova" --add-data "nova-voice-AY3VKs1Z.ico;." --hidden-import "win32com" --hidden-import "pythoncom" --hidden-import "win32com.client" --hidden-import "pywin32" "voicez_nova.py"
+pyinstaller --onefile --windowed --icon="logo.ico" --name "VoicezNova" --add-data "logo.ico;." --hidden-import "win32com" --hidden-import "pythoncom" --hidden-import "win32com.client" --hidden-import "pywin32" "voicez_nova.py"
 if %errorlevel% neq 0 (
     echo   ERROR: Fallo la compilacion.
     pause
