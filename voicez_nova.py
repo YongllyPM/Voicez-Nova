@@ -1,13 +1,16 @@
 import tkinter as tk
-from tkinter import scrolledtext, messagebox, ttk, filedialog
+from tkinter import messagebox, ttk, filedialog
 import re
 import threading
+import time
 import os
 import sys
 import urllib.request
 import subprocess
 import ctypes
 from collections import OrderedDict
+import updater
+import ui_theme as theme
 
 try:
     import win32com.client
@@ -20,10 +23,11 @@ except ImportError:
 class VoicezNova:
     def __init__(self, root):
         self.root = root
-        self.root.title("Voicez Nova - Conversaciones multipersonaje")
-        self.root.geometry("880x780")
+        self.root.title("Voicez Nova")
+        self.root.geometry("1000x740")
+        self.root.minsize(880, 700)
         self.root.resizable(True, True)
-        self.root.configure(bg="#1e1e1e")
+        self.root.configure(bg=theme.BG)
 
         self.voices = []
         self.characters = []
@@ -32,55 +36,97 @@ class VoicezNova:
         self.rate = 0
         self.playback_stop = False
         self.skip_requested = False
+        self.splash = None
+        self.update_check_in_progress = False
+        self.update_window_open = False
+        self.update_check_interval_ms = 6 * 60 * 60 * 1000  # cada 6 horas
+        self.update_state = "idle"
+        self.pending_update = None
+        self.update_error = None
+        self.update_center = None
+        self.skipped_version = None
+        self.last_check_text = None
         self.detect_voices()
 
         self.build_gui()
         if self.voices:
             self.populate_reference()
         self.show_splash()
+        self.root.after(1500, lambda: self.check_for_updates(silent=True))
+        self.root.after(self.update_check_interval_ms, self._periodic_update_check)
+
+    def _periodic_update_check(self):
+        self.check_for_updates(silent=True)
+        self.root.after(self.update_check_interval_ms, self._periodic_update_check)
 
     def show_splash(self):
         splash = tk.Toplevel(self.root)
+        self.splash = splash
         splash.title("")
-        splash.geometry("400x220")
-        splash.configure(bg="#1a1a2e")
+        splash.geometry("380x250")
+        splash.configure(bg=theme.SURFACE)
         splash.resizable(False, False)
         splash.overrideredirect(True)
         splash.attributes("-topmost", True)
         splash.transient(self.root)
 
         self.root.update_idletasks()
-        x = self.root.winfo_x() + (self.root.winfo_width() - 400) // 2
-        y = self.root.winfo_y() + (self.root.winfo_height() - 220) // 2
+        x = self.root.winfo_x() + (self.root.winfo_width() - 380) // 2
+        y = self.root.winfo_y() + (self.root.winfo_height() - 250) // 2
         splash.geometry(f"+{x}+{y}")
 
-        tk.Label(splash, text="Voicez Nova", font=("Segoe UI", 22, "bold"),
-                 bg="#1a1a2e", fg="#569cd6").pack(pady=(30, 5))
+        border = tk.Frame(splash, bg=theme.SURFACE, highlightthickness=1,
+                          highlightbackground=theme.BORDER)
+        border.pack(fill=tk.BOTH, expand=True)
 
-        tk.Label(splash, text="Version Beta", font=("Segoe UI", 11),
-                 bg="#1a1a2e", fg="#e67e22").pack()
+        badge = tk.Frame(border, bg=theme.ACCENT, width=48, height=48)
+        badge.pack(pady=(24, 12))
+        badge.pack_propagate(False)
+        tk.Label(badge, text="VN", bg=theme.ACCENT, fg="#ffffff",
+                 font=theme.font(14, "bold")).pack(expand=True)
 
-        tk.Frame(splash, bg="#2ecc71", height=2, width=200).pack(pady=(10, 10))
+        tk.Label(border, text="Voicez Nova", font=theme.font(20, "bold"),
+                 bg=theme.SURFACE, fg=theme.TEXT).pack()
 
-        tk.Label(splash, text="Creado por", font=("Segoe UI", 10),
-                 bg="#1a1a2e", fg="#808080").pack()
+        tk.Label(border,
+                 text=f"Version {updater.APP_VERSION} · {updater.get_arch_display_name(updater.get_app_architecture())}",
+                 font=theme.font(9), bg=theme.SURFACE, fg=theme.TEXT_MUTED).pack(pady=(4, 14))
 
-        tk.Label(splash, text="YongllyPM", font=("Segoe UI", 16, "bold"),
-                 bg="#1a1a2e", fg="#f1c40f").pack()
+        tk.Frame(border, bg=theme.BORDER, height=1, width=220).pack()
 
-        tk.Label(splash, text="\u00a9 2026 Yonglly. Todos los derechos reservados.",
-                 font=("Segoe UI", 8), bg="#1a1a2e", fg="#505050").pack(side=tk.BOTTOM, pady=(0, 8))
+        tk.Label(border, text="Creado por YongllyPM", font=theme.font(9),
+                 bg=theme.SURFACE, fg=theme.TEXT_MUTED).pack(pady=(14, 3))
 
-        btn_close = tk.Button(splash, text="Cerrar", command=splash.destroy,
-                              bg="#569cd6", fg="white", font=("Segoe UI", 9, "bold"),
-                              relief=tk.FLAT, padx=20, pady=2, cursor="hand2")
-        btn_close.pack(side=tk.BOTTOM, pady=(0, 12))
+        tk.Label(border, text="\u00a9 2026 Yonglly. Todos los derechos reservados.",
+                 font=theme.font(8), bg=theme.SURFACE, fg=theme.TEXT_FAINT).pack()
 
-        splash.bind("<Button-1>", lambda e: splash.destroy())
-        for child in splash.winfo_children():
-            child.bind("<Button-1>", lambda e: splash.destroy())
+        theme.button(border, "Cerrar", splash.destroy, kind="secondary", small=True).pack(pady=(12, 0))
 
-        splash.after(30000, splash.destroy)
+        def _dismiss(_event=None):
+            try:
+                if splash.winfo_exists():
+                    splash.destroy()
+            except tk.TclError:
+                pass
+
+        def _bind_dismiss(widget):
+            if isinstance(widget, tk.Button):
+                return
+            widget.bind("<Button-1>", _dismiss)
+            for child in widget.winfo_children():
+                _bind_dismiss(child)
+
+        _bind_dismiss(splash)
+        _bind_dismiss(border)
+
+        def _close_splash():
+            try:
+                if splash.winfo_exists():
+                    splash.destroy()
+            except tk.TclError:
+                pass
+
+        splash.after(10000, _close_splash)
 
     def detect_voices(self):
         if not SAPI_AVAILABLE:
@@ -100,79 +146,123 @@ class VoicezNova:
                 pass
 
     def build_gui(self):
-        style = {"bg": "#1e1e1e", "fg": "#d4d4d4", "font": ("Segoe UI", 10)}
-        entry_style = {"bg": "#2d2d2d", "fg": "#d4d4d4", "insertbackground": "#d4d4d4",
-                       "font": ("Consolas", 10), "relief": tk.FLAT, "border": 0}
+        theme.configure_styles(self.root)
 
-        header = tk.Label(self.root, text="Voicez Nova", font=("Segoe UI", 16, "bold"),
-                          bg="#1e1e1e", fg="#569cd6")
-        header.pack(pady=(10, 2))
+        # --- Cabecera -----------------------------------------------------
+        header = tk.Frame(self.root, bg=theme.SURFACE, height=68)
+        header.pack(fill=tk.X)
+        header.pack_propagate(False)
 
-        sub = tk.Label(self.root, text="Pega tu conversacion y genera audio multipersonaje",
-                       font=("Segoe UI", 9), bg="#1e1e1e", fg="#808080")
-        sub.pack(pady=(0, 10))
+        brand = tk.Frame(header, bg=theme.SURFACE)
+        brand.pack(side=tk.LEFT, padx=(20, 0), pady=13)
 
-        main_frame = tk.Frame(self.root, bg="#1e1e1e")
-        main_frame.pack(fill=tk.BOTH, expand=True, padx=12, pady=(0, 10))
+        badge = tk.Frame(brand, bg=theme.ACCENT, width=40, height=40)
+        badge.pack(side=tk.LEFT)
+        badge.pack_propagate(False)
+        tk.Label(badge, text="VN", bg=theme.ACCENT, fg="#ffffff",
+                 font=theme.font(11, "bold")).pack(expand=True)
 
-        input_frame = tk.LabelFrame(main_frame, text=" Conversacion (Nombre: texto por linea) ",
-                                    font=("Segoe UI", 10), bg="#1e1e1e", fg="#569cd6",
-                                    padx=8, pady=8, bd=1, relief=tk.SOLID)
-        input_frame.pack(fill=tk.BOTH, expand=True)
+        titles = tk.Frame(brand, bg=theme.SURFACE)
+        titles.pack(side=tk.LEFT, padx=(11, 0))
+        tk.Label(titles, text="Voicez Nova", bg=theme.SURFACE, fg=theme.TEXT,
+                 font=theme.font(14, "bold"), anchor=tk.W).pack(fill=tk.X)
+        tk.Label(titles, text="Texto a voz multipersonaje", bg=theme.SURFACE,
+                 fg=theme.TEXT_MUTED, font=theme.font(8), anchor=tk.W).pack(fill=tk.X)
 
-        self.txt_input = scrolledtext.ScrolledText(input_frame, height=10, wrap=tk.WORD,
-                                                   **entry_style, padx=6, pady=6)
-        self.txt_input.pack(fill=tk.BOTH, expand=True, padx=4, pady=4)
+        self.update_pill = tk.Frame(header, bg=theme.ELEVATED, cursor="hand2",
+                                    highlightthickness=1, highlightbackground=theme.BORDER)
+        self.update_pill.pack(side=tk.RIGHT, padx=(0, 20), pady=16)
+
+        self._pill_inner = tk.Frame(self.update_pill, bg=theme.ELEVATED)
+        self._pill_inner.pack(padx=12, pady=6)
+        self.update_dot = tk.Label(self._pill_inner, text="\u25cf", bg=theme.ELEVATED,
+                                   fg=theme.TEXT_FAINT, font=theme.font(9))
+        self.update_dot.pack(side=tk.LEFT, padx=(0, 7))
+        self.update_label = tk.Label(self._pill_inner, text="Comprobar actualizaciones",
+                                     bg=theme.ELEVATED, fg=theme.TEXT,
+                                     font=theme.font(9, "bold"))
+        self.update_label.pack(side=tk.LEFT)
+        tk.Label(self._pill_inner, text="\u203a", bg=theme.ELEVATED, fg=theme.TEXT_FAINT,
+                 font=theme.font(11)).pack(side=tk.LEFT, padx=(7, 0))
+
+        self._pill_widgets = []
+        for widget in (self.update_pill, self._pill_inner, self.update_dot, self.update_label):
+            self._pill_widgets.append(widget)
+            widget.bind("<Button-1>", lambda e: self.open_update_center())
+            widget.bind("<Enter>", lambda e: self._hover_pill(True))
+            widget.bind("<Leave>", lambda e: self._hover_pill(False))
+        for child in self._pill_inner.winfo_children():
+            child.bind("<Button-1>", lambda e: self.open_update_center())
+            child.bind("<Enter>", lambda e: self._hover_pill(True))
+            child.bind("<Leave>", lambda e: self._hover_pill(False))
+
+        tk.Frame(self.root, bg=theme.BORDER, height=1).pack(fill=tk.X)
+
+        # --- Contenido principal -----------------------------------------
+        content = tk.Frame(self.root, bg=theme.BG)
+        content.pack(fill=tk.BOTH, expand=True, padx=18, pady=14)
+        content.grid_columnconfigure(0, weight=3, uniform="nova")
+        content.grid_columnconfigure(1, weight=2, uniform="nova")
+        content.grid_rowconfigure(0, weight=1)
+
+        left = tk.Frame(content, bg=theme.BG)
+        left.grid(row=0, column=0, sticky="nsew", padx=(0, 14))
+        left.grid_columnconfigure(0, weight=1)
+        left.grid_rowconfigure(0, weight=3)
+        left.grid_rowconfigure(1, weight=2)
+
+        right = tk.Frame(content, bg=theme.BG)
+        right.grid(row=0, column=1, sticky="nsew")
+        right.grid_columnconfigure(0, weight=1)
+        right.grid_rowconfigure(0, weight=1)
+
+        convo = theme.Card(left, title="Conversaci\u00f3n",
+                           subtitle="Un personaje por l\u00ednea, con el formato  Nombre: texto")
+        convo.grid(row=0, column=0, sticky="nsew")
+
+        editor_wrap, self.txt_input = theme.text_area(convo.body, height=10)
+        editor_wrap.pack(fill=tk.BOTH, expand=True)
         self.txt_input.insert("1.0", "Pedro: Hi, how are you?\n"
                                      "Juana: I'm good, thanks!\n"
                                      "Pedro: What's your name?\n"
                                      "Juana: My name is Juana, nice to meet you.")
 
-        btn_frame = tk.Frame(main_frame, bg="#1e1e1e")
-        btn_frame.pack(fill=tk.X, pady=6)
+        convo_actions = tk.Frame(convo.body, bg=theme.CARD)
+        convo_actions.pack(fill=tk.X, pady=(12, 0))
+        self.btn_parse = theme.button(convo_actions, "Detectar personajes",
+                                      self.parse_conversation, kind="primary")
+        self.btn_parse.pack(side=tk.LEFT)
+        tk.Label(convo_actions, text="Las voces se asignan autom\u00e1ticamente",
+                 bg=theme.CARD, fg=theme.TEXT_FAINT,
+                 font=theme.font(8)).pack(side=tk.LEFT, padx=(12, 0))
 
-        self.btn_parse = tk.Button(btn_frame, text="Detectar personajes",
-                                   command=self.parse_conversation,
-                                   bg="#0d7377", fg="white", font=("Segoe UI", 10, "bold"),
-                                   relief=tk.FLAT, padx=14, pady=4, cursor="hand2")
-        self.btn_parse.pack(side=tk.LEFT, padx=(0, 6))
+        preview = theme.Card(left, title="Vista previa",
+                             subtitle="Texto formateado para Balabolka u otro reproductor",
+                             action=("Copiar", self.copy_formatted))
+        preview.grid(row=1, column=0, sticky="nsew", pady=(14, 0))
 
-        self.btn_audio = tk.Button(btn_frame, text="Generar audio",
-                                   command=self.start_generate_audio,
-                                   bg="#2d7d2d", fg="white", font=("Segoe UI", 10, "bold"),
-                                   relief=tk.FLAT, padx=14, pady=4, cursor="hand2")
-        self.btn_audio.pack(side=tk.LEFT, padx=(0, 6))
+        output_wrap, self.txt_output = theme.text_area(preview.body, height=5,
+                                                       state=tk.DISABLED, mono=True)
+        output_wrap.pack(fill=tk.BOTH, expand=True)
 
-        self.btn_copy = tk.Button(btn_frame, text="Copiar texto formateado",
-                                  command=self.copy_formatted,
-                                  bg="#505050", fg="white", font=("Segoe UI", 10, "bold"),
-                                  relief=tk.FLAT, padx=14, pady=4, cursor="hand2")
-        self.btn_copy.pack(side=tk.LEFT, padx=(0, 6))
+        voices_card = theme.Card(right, title="Voces de personajes",
+                                 subtitle="Elige una voz para cada personaje",
+                                 action=("Gestionar", self.open_voice_manager))
+        voices_card.grid(row=0, column=0, sticky="nsew")
 
-        self.btn_manager = tk.Button(btn_frame, text="Gestionar voces",
-                                     command=self.open_voice_manager,
-                                     bg="#6c3483", fg="white", font=("Segoe UI", 10, "bold"),
-                                     relief=tk.FLAT, padx=14, pady=4, cursor="hand2")
-        self.btn_manager.pack(side=tk.LEFT, padx=(0, 6))
+        self.voice_scroll = theme.ScrollFrame(voices_card.body, bg=theme.CARD)
+        self.voice_scroll.pack(fill=tk.BOTH, expand=True)
+        self.voice_container = self.voice_scroll.inner
+        self.voice_scroll.canvas.bind("<MouseWheel>", self.voice_scroll._on_wheel)
 
-        self.btn_play = tk.Button(btn_frame, text="Reproducir",
-                                  command=self.play_conversation,
-                                  bg="#1a6b8a", fg="white", font=("Segoe UI", 10, "bold"),
-                                  relief=tk.FLAT, padx=14, pady=4, cursor="hand2")
-        self.btn_play.pack(side=tk.LEFT, padx=(0, 6))
+        playback = theme.Card(right, title="Reproducci\u00f3n",
+                              subtitle="Escucha antes de exportar")
+        playback.grid(row=1, column=0, sticky="nsew", pady=(14, 0))
 
-        self.btn_stop = tk.Button(btn_frame, text="Detener",
-                                  command=self.stop_playback,
-                                  bg="#8b0000", fg="white", font=("Segoe UI", 10, "bold"),
-                                  relief=tk.FLAT, padx=14, pady=4, cursor="hand2",
-                                  state=tk.DISABLED)
-        self.btn_stop.pack(side=tk.LEFT, padx=(0, 6))
-
-        speed_frame = tk.Frame(main_frame, bg="#1e1e1e")
-        speed_frame.pack(fill=tk.X, pady=(0, 6))
-
-        tk.Label(speed_frame, text="Velocidad:", font=("Segoe UI", 9, "bold"),
-                 bg="#1e1e1e", fg="#808080").pack(side=tk.LEFT, padx=(0, 6))
+        speed_row = tk.Frame(playback.body, bg=theme.CARD)
+        speed_row.pack(fill=tk.X)
+        tk.Label(speed_row, text="Velocidad", bg=theme.CARD, fg=theme.TEXT_MUTED,
+                 font=theme.font(9)).pack(side=tk.LEFT)
 
         self.speed_entries = []
         for i in range(-10, 11):
@@ -187,85 +277,88 @@ class VoicezNova:
             self.speed_entries.append((i, label))
 
         self.rate_var = tk.StringVar()
-        self.speed_combo = ttk.Combobox(speed_frame, textvariable=self.rate_var,
-                                         values=[l for _, l in self.speed_entries],
-                                         state="readonly", font=("Segoe UI", 9), width=22)
+        self.speed_combo = ttk.Combobox(speed_row, textvariable=self.rate_var,
+                                        values=[l for _, l in self.speed_entries],
+                                        state="readonly", font=theme.font(9), width=18,
+                                        style="Nova.TCombobox")
         self.speed_combo.current(10)
-        self.speed_combo.pack(side=tk.LEFT, padx=(0, 10))
+        self.speed_combo.pack(side=tk.RIGHT)
         self.speed_combo.bind("<<ComboboxSelected>>", self.on_rate_change)
 
-        self.lbl_speed_rec = tk.Label(speed_frame, text="\u2605 Recomendada",
-                                       font=("Segoe UI", 7), bg="#1e1e1e", fg="#2ecc71")
-        self.lbl_speed_rec.pack(side=tk.LEFT)
+        self.lbl_speed_rec = tk.Label(playback.body, text="\u2605 Velocidad recomendada",
+                                      font=theme.font(8), bg=theme.CARD, fg=theme.SUCCESS)
+        self.lbl_speed_rec.pack(anchor=tk.E, pady=(3, 10))
 
-        progress_frame = tk.Frame(main_frame, bg="#1e1e1e")
-        progress_frame.pack(fill=tk.X, pady=(0, 6))
+        self.progress_bar = ttk.Progressbar(playback.body, mode="determinate",
+                                            style="Nova.Horizontal.TProgressbar")
+        self.progress_bar.pack(fill=tk.X)
 
-        tk.Label(progress_frame, text="Progreso:", font=("Segoe UI", 9, "bold"),
-                 bg="#1e1e1e", fg="#808080").pack(side=tk.LEFT, padx=(0, 6))
+        progress_row = tk.Frame(playback.body, bg=theme.CARD)
+        progress_row.pack(fill=tk.X, pady=(6, 12))
+        self.lbl_progress = tk.Label(progress_row, text="0 / 0", font=theme.font(8),
+                                     bg=theme.CARD, fg=theme.TEXT_MUTED, anchor=tk.W)
+        self.lbl_progress.pack(side=tk.LEFT)
+        self.btn_prev_line = theme.button(progress_row, "\u25c0 Anterior", self.skip_prev,
+                                          kind="ghost", small=True, state=tk.DISABLED)
+        self.btn_prev_line.pack(side=tk.RIGHT, padx=(0, 6))
+        self.btn_next_line = theme.button(progress_row, "Siguiente \u25b6", self.skip_next,
+                                          kind="ghost", small=True, state=tk.DISABLED)
+        self.btn_next_line.pack(side=tk.RIGHT)
 
-        self.progress_bar = ttk.Progressbar(progress_frame, length=200, mode='determinate')
-        self.progress_bar.pack(side=tk.LEFT, padx=(0, 6))
+        transport = tk.Frame(playback.body, bg=theme.CARD)
+        transport.pack(fill=tk.X)
+        self.btn_play = theme.button(transport, "\u25b6  Reproducir", self.play_conversation,
+                                     kind="primary")
+        self.btn_play.pack(side=tk.LEFT, fill=tk.X, expand=True)
+        self.btn_stop = theme.button(transport, "Detener", self.stop_playback,
+                                     kind="danger", state=tk.DISABLED)
+        self.btn_stop.pack(side=tk.LEFT, padx=(8, 0))
 
-        self.lbl_progress = tk.Label(progress_frame, text="0 / 0", font=("Segoe UI", 9),
-                                      bg="#1e1e1e", fg="#808080", width=10)
-        self.lbl_progress.pack(side=tk.LEFT, padx=(0, 6))
+        self.btn_audio = theme.button(playback.body, "Generar audio",
+                                      self.start_generate_audio, kind="success")
+        self.btn_audio.pack(fill=tk.X, pady=(12, 0))
 
-        self.btn_prev_line = tk.Button(progress_frame, text="\u25C0 Anterior", width=10,
-                                        command=self.skip_prev,
-                                        bg="#3a3a3a", fg="#d4d4d4", font=("Segoe UI", 9),
-                                        relief=tk.FLAT, cursor="hand2", padx=0, pady=0,
-                                        state=tk.DISABLED)
-        self.btn_prev_line.pack(side=tk.LEFT, padx=(0, 4))
-
-        self.btn_next_line = tk.Button(progress_frame, text="Siguiente \u25B6", width=10,
-                                        command=self.skip_next,
-                                        bg="#3a3a3a", fg="#d4d4d4", font=("Segoe UI", 9),
-                                        relief=tk.FLAT, cursor="hand2", padx=0, pady=0,
-                                        state=tk.DISABLED)
-        self.btn_next_line.pack(side=tk.LEFT)
-
-        assign_frame = tk.LabelFrame(main_frame, text=" Asignar voces a personajes ",
-                                     font=("Segoe UI", 10), bg="#1e1e1e", fg="#569cd6",
-                                     padx=8, pady=8, bd=1, relief=tk.SOLID)
-        assign_frame.pack(fill=tk.BOTH, pady=(0, 6))
-
-        self.voice_container = tk.Frame(assign_frame, bg="#1e1e1e")
-        self.voice_container.pack(fill=tk.BOTH, padx=4, pady=4)
-
-        output_frame = tk.LabelFrame(main_frame, text=" Vista previa (texto formateado) ",
-                                     font=("Segoe UI", 10), bg="#1e1e1e", fg="#569cd6",
-                                     padx=8, pady=8, bd=1, relief=tk.SOLID)
-        output_frame.pack(fill=tk.BOTH, expand=True)
-
-        self.txt_output = scrolledtext.ScrolledText(output_frame, height=5, wrap=tk.WORD,
-                                                     state=tk.DISABLED, **entry_style,
-                                                     padx=6, pady=6)
-        self.txt_output.pack(fill=tk.BOTH, expand=True, padx=4, pady=4)
-
-        status_frame = tk.Frame(self.root, bg="#252526", height=28)
+        # --- Barra de estado ---------------------------------------------
+        tk.Frame(self.root, bg=theme.BORDER, height=1).pack(fill=tk.X)
+        status_frame = tk.Frame(self.root, bg=theme.SURFACE, height=32)
         status_frame.pack(fill=tk.X)
+        status_frame.pack_propagate(False)
         self.lbl_status = tk.Label(status_frame, text="Listo",
-                                   bg="#252526", fg="#808080", font=("Segoe UI", 9),
-                                   anchor=tk.W, padx=10)
-        self.lbl_status.pack(fill=tk.X)
+                                   bg=theme.SURFACE, fg=theme.TEXT_MUTED,
+                                   font=theme.font(8), anchor=tk.W, padx=18)
+        self.lbl_status.pack(side=tk.LEFT, fill=tk.X, expand=True)
+
+        arch_label = updater.get_arch_display_name(updater.get_app_architecture())
+        self.lbl_version = tk.Label(status_frame,
+                                    text=f"v{updater.APP_VERSION}  \u00b7  {arch_label}",
+                                    bg=theme.SURFACE, fg=theme.TEXT_FAINT,
+                                    font=theme.font(8), padx=18)
+        self.lbl_version.pack(side=tk.RIGHT)
+        self._refresh_update_pill()
 
     def populate_reference(self):
         for widget in self.voice_container.winfo_children():
             widget.destroy()
 
-        header_row = tk.Frame(self.voice_container, bg="#1e1e1e")
-        header_row.pack(fill=tk.X, pady=(0, 4))
-        tk.Label(header_row, text="Voces disponibles:", font=("Segoe UI", 9, "bold"),
-                 bg="#1e1e1e", fg="#808080").pack(side=tk.LEFT)
+        if not self.voices:
+            tk.Label(self.voice_container,
+                     text="No se detectaron voces SAPI5 en el sistema.",
+                     bg=theme.CARD, fg=theme.WARNING, font=theme.font(9),
+                     anchor=tk.W, justify=tk.LEFT, wraplength=320).pack(fill=tk.X, pady=4)
+            return
 
-        self.voice_listbox = tk.Listbox(self.voice_container, height=4,
-                                         bg="#2d2d2d", fg="#d4d4d4",
-                                         font=("Consolas", 9), relief=tk.FLAT,
-                                         selectbackground="#094771", border=0)
-        self.voice_listbox.pack(fill=tk.X, pady=(0, 4))
-        for desc, _ in self.voices:
-            self.voice_listbox.insert(tk.END, desc)
+        for desc, _vid in self.voices:
+            row = tk.Frame(self.voice_container, bg=theme.INPUT,
+                           highlightthickness=1, highlightbackground=theme.BORDER)
+            row.pack(fill=tk.X, pady=(0, 6))
+            tk.Label(row, text="\u25cf", bg=theme.INPUT, fg=theme.SUCCESS,
+                     font=theme.font(8)).pack(side=tk.LEFT, padx=(10, 7))
+            tk.Label(row, text=desc, bg=theme.INPUT, fg=theme.TEXT,
+                     font=theme.font(9), anchor=tk.W).pack(side=tk.LEFT, fill=tk.X,
+                                                           expand=True, pady=7)
+            theme.button(row, "Probar", lambda d=desc: self.preview_voice(d),
+                         kind="ghost", small=True).pack(side=tk.RIGHT, padx=6, pady=4)
+        self.voice_scroll.bind_wheel_tree()
 
     def parse_conversation(self):
         text = self.txt_input.get("1.0", tk.END).strip()
@@ -311,38 +404,35 @@ class VoicezNova:
             widget.destroy()
         self.character_vars = {}
 
-        header_row = tk.Frame(self.voice_container, bg="#1e1e1e")
-        header_row.pack(fill=tk.X, pady=(0, 4))
-        tk.Label(header_row, text="Asignar voces:", font=("Segoe UI", 9, "bold"),
-                 bg="#1e1e1e", fg="#808080").pack(side=tk.LEFT)
-
         if not self.voices:
-            tk.Label(header_row, text=" (sin voces SAPI5 detectadas. Usa Gestionar voces)",
-                     font=("Segoe UI", 9), bg="#1e1e1e", fg="#ff6b6b").pack(side=tk.LEFT)
+            tk.Label(self.voice_container,
+                     text="No hay voces SAPI5 disponibles. Usa \u00abGestionar\u00bb para instalar una.",
+                     bg=theme.CARD, fg=theme.WARNING, font=theme.font(9),
+                     anchor=tk.W, justify=tk.LEFT, wraplength=320).pack(fill=tk.X, pady=4)
             return
 
+        names = [v[0] for v in self.voices]
         for char in self.characters:
-            row = tk.Frame(self.voice_container, bg="#252526", pady=2, padx=4)
-            row.pack(fill=tk.X, pady=1)
+            row = tk.Frame(self.voice_container, bg=theme.INPUT,
+                           highlightthickness=1, highlightbackground=theme.BORDER)
+            row.pack(fill=tk.X, pady=(0, 8))
 
-            lbl = tk.Label(row, text=f"{char}:", width=16, anchor=tk.W,
-                           font=("Segoe UI", 10, "bold"), bg="#252526", fg="#d4d4d4")
-            lbl.pack(side=tk.LEFT)
+            top = tk.Frame(row, bg=theme.INPUT)
+            top.pack(fill=tk.X, padx=9, pady=(7, 5))
+            tk.Label(top, text=char, bg=theme.INPUT, fg=theme.TEXT,
+                     font=theme.font(9, "bold"), anchor=tk.W).pack(side=tk.LEFT)
 
             var = tk.StringVar()
             self.character_vars[char] = var
 
-            names = [v[0] for v in self.voices]
-            cmb = ttk.Combobox(row, textvariable=var, values=names, state="readonly",
-                               font=("Segoe UI", 9), width=50)
-            cmb.pack(side=tk.LEFT, padx=(4, 0))
-            cmb.bind("<<ComboboxSelected>>", lambda e, c=char: self.on_voice_change())
+            theme.button(top, "\u25b6 Probar", lambda v=var: self.preview_voice(v.get()),
+                         kind="ghost", small=True).pack(side=tk.RIGHT)
 
-            btn_play = tk.Button(row, text=">", width=3,
-                                 command=lambda c=char, v=var: self.preview_voice(v.get()),
-                                 bg="#3a3a3a", fg="#4ec9b0", font=("Segoe UI", 9, "bold"),
-                                 relief=tk.FLAT, cursor="hand2", padx=0, pady=0)
-            btn_play.pack(side=tk.LEFT, padx=(4, 0))
+            cmb = ttk.Combobox(row, textvariable=var, values=names, state="readonly",
+                               font=theme.font(9), style="Nova.TCombobox")
+            cmb.pack(fill=tk.X, padx=9, pady=(0, 8))
+            cmb.bind("<<ComboboxSelected>>", lambda e, c=char: self.on_voice_change())
+        self.voice_scroll.bind_wheel_tree()
 
     def auto_assign_voices(self):
         voice_names = [v[0] for v in self.voices]
@@ -377,6 +467,210 @@ class VoicezNova:
                 pythoncom.CoUninitialize()
             except Exception:
                 pass
+
+    def check_for_updates(self, silent=True):
+        if updater.UPDATE_APPLIED:
+            self.update_state = "applied"
+            self._refresh_update_pill()
+            self._refresh_update_center()
+            if not silent:
+                messagebox.showinfo(
+                    "Actualización instalada",
+                    "La actualización ya se instaló.\n\n"
+                    "Cierra Voicez Nova y vuelve a abrirlo para usar la nueva versión.",
+                )
+            return
+        if self.update_check_in_progress:
+            if not silent:
+                self.set_status("Ya se está comprobando si hay actualizaciones...")
+                self._refresh_update_center()
+            return
+        if self.update_window_open:
+            if not silent:
+                self.set_status("Hay una ventana de actualización abierta.")
+            return
+
+        self.update_check_in_progress = True
+        self.update_state = "checking"
+        self.update_error = None
+        self._refresh_update_pill()
+        self._refresh_update_center()
+        if not silent:
+            self.set_status("Buscando actualizaciones...")
+
+        def worker():
+            info = None
+            error = None
+            try:
+                info = updater.fetch_latest_update()
+            except Exception as exc:
+                error = exc
+            try:
+                self.root.after(0, lambda: self._on_update_check_done(info, error, silent))
+            except (tk.TclError, RuntimeError):
+                pass
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _on_update_check_done(self, info, error, silent):
+        self.update_check_in_progress = False
+        self.last_check_text = time.strftime("%H:%M")
+
+        if error is not None:
+            self.update_error = str(error)
+            self.update_state = "available" if self.pending_update is not None else "error"
+            self._refresh_update_pill()
+            self._refresh_update_center()
+            if not silent:
+                self.set_status("No se pudo comprobar actualizaciones. Revisa tu conexión.")
+            return
+
+        self.update_error = None
+
+        if info is None:
+            self.update_state = "up_to_date"
+            self.pending_update = None
+            self.skipped_version = None
+            self._refresh_update_pill()
+            self._refresh_update_center()
+            if not silent:
+                self.set_status(
+                    f"Ya tienes la versión más reciente (v{updater.APP_VERSION}, "
+                    f"{updater.get_arch_display_name(updater.get_app_architecture())})."
+                )
+            return
+
+        self.update_state = "available"
+        self.pending_update = info
+        self._refresh_update_pill()
+        self._refresh_update_center()
+        self.set_status(f"Nueva versión disponible: v{info.version}")
+
+        if self.update_window_open:
+            return
+        if silent and self.skipped_version == info.version:
+            return
+        if not silent and self.update_center is not None:
+            return
+
+        self._dismiss_splash()
+        self.update_window_open = True
+        updater.UpdateAvailableDialog(
+            self.root,
+            info,
+            on_accept=self._open_update_progress,
+            on_skip=self._on_update_skipped,
+        )
+
+    def _dismiss_splash(self):
+        if getattr(self, "splash", None) is not None:
+            try:
+                if self.splash.winfo_exists():
+                    self.splash.destroy()
+            except tk.TclError:
+                pass
+
+    def _open_update_progress(self, info):
+        self.pending_update = info
+        self.update_window_open = True
+        if self.update_center is not None:
+            self.update_center.close(immediate=True)
+            self.update_center = None
+        updater.UpdateProgressWindow(
+            self.root,
+            info,
+            on_closed=self._on_update_window_closed,
+        )
+
+    def _on_update_skipped(self):
+        self.update_window_open = False
+        info = self.pending_update
+        if info is not None:
+            self.skipped_version = info.version
+            self.set_status(f"Actualización v{info.version} disponible cuando quieras.")
+        self._refresh_update_pill()
+        self._refresh_update_center()
+
+    def _on_update_window_closed(self):
+        self.update_window_open = False
+        if updater.UPDATE_APPLIED:
+            self.update_state = "applied"
+            self.pending_update = None
+            self.set_status("Actualización instalada. Cierra y vuelve a abrir Voicez Nova.")
+        else:
+            self.set_status("Listo")
+        self._refresh_update_pill()
+        self._refresh_update_center()
+
+    # --- Estado del botón de actualizaciones ----------------------------
+    def _update_status_info(self):
+        """Return (text, dot colour, label colour) for the current state."""
+        state = self.update_state
+        if state == "checking":
+            return ("Comprobando...", theme.ACCENT, theme.TEXT_MUTED)
+        if state == "available" and self.pending_update is not None:
+            return (f"Actualización v{self.pending_update.version}",
+                    theme.ACCENT, theme.ACCENT)
+        if state == "up_to_date":
+            return (f"Actualizado · v{updater.APP_VERSION}", theme.SUCCESS, theme.TEXT)
+        if state == "error":
+            return ("Sin conexión", theme.DANGER, theme.TEXT_MUTED)
+        if state == "applied":
+            return ("Reinicia para actualizar", theme.WARNING, theme.WARNING)
+        return ("Comprobar actualizaciones", theme.TEXT_FAINT, theme.TEXT)
+
+    def _refresh_update_pill(self):
+        if not hasattr(self, "update_label"):
+            return
+        text, dot, fg = self._update_status_info()
+        self.update_label.config(text=text, fg=fg)
+        self.update_dot.config(fg=dot)
+        border = theme.ACCENT if self.update_state == "available" else theme.BORDER
+        self.update_pill.config(highlightbackground=border, highlightcolor=border)
+
+    def _hover_pill(self, inside):
+        if not hasattr(self, "update_pill"):
+            return
+        color = theme.CARD if inside else theme.ELEVATED
+        for widget in self._pill_widgets:
+            try:
+                widget.config(bg=color)
+            except tk.TclError:
+                pass
+        for child in self._pill_inner.winfo_children():
+            try:
+                child.config(bg=color)
+            except tk.TclError:
+                pass
+
+    def open_update_center(self):
+        if self.update_window_open:
+            return
+        if self.update_center is not None:
+            try:
+                if self.update_center.win.winfo_exists():
+                    self.update_center.win.deiconify()
+                    self.update_center.win.lift()
+                    self.update_center.win.focus_force()
+                    self._refresh_update_center()
+                    return
+            except tk.TclError:
+                pass
+            self.update_center = None
+        self.update_center = UpdateCenterWindow(self.root, self)
+        self._refresh_update_center()
+        if self.update_state in ("idle", "error"):
+            self.check_for_updates(silent=False)
+
+    def _refresh_update_center(self):
+        center = getattr(self, "update_center", None)
+        if center is None:
+            return
+        try:
+            if center.win.winfo_exists():
+                center.refresh()
+        except tk.TclError:
+            self.update_center = None
 
     def open_voice_manager(self):
         VoiceManagerWindow(self.root, self)
@@ -674,94 +968,304 @@ class VoicezNova:
                 pass
 
 
+class UpdateCenterWindow:
+    """Panel that shows the installed version and any available update."""
+
+    def __init__(self, parent, app):
+        self.app = app
+        self.win = tk.Toplevel(parent)
+        self.win.title("Actualizaciones - Voicez Nova")
+        self.win.geometry("500x540")
+        self.win.minsize(500, 460)
+        self.win.configure(bg=theme.SURFACE)
+        self.win.resizable(False, True)
+        self.win.transient(parent)
+        self.win.protocol("WM_DELETE_WINDOW", self.close)
+
+        theme.configure_styles(self.win)
+        self._center_on_parent(parent, 500, 540)
+        self._build()
+        self.win.lift()
+        self.win.focus_force()
+
+    def _center_on_parent(self, parent, width, height):
+        parent.update_idletasks()
+        px = parent.winfo_x()
+        py = parent.winfo_y()
+        pw = parent.winfo_width() or 1000
+        ph = parent.winfo_height() or 740
+        x = max(0, px + (pw - width) // 2)
+        y = max(0, py + (ph - height) // 2)
+        self.win.geometry(f"{width}x{height}+{x}+{y}")
+
+    def _build(self):
+        outer = tk.Frame(self.win, bg=theme.SURFACE)
+        outer.pack(fill=tk.BOTH, expand=True, padx=22, pady=18)
+
+        head = tk.Frame(outer, bg=theme.SURFACE)
+        head.pack(fill=tk.X)
+
+        badge = tk.Frame(head, bg=theme.ACCENT, width=38, height=38)
+        badge.pack(side=tk.LEFT)
+        badge.pack_propagate(False)
+        tk.Label(badge, text="VN", bg=theme.ACCENT, fg="#ffffff",
+                 font=theme.font(11, "bold")).pack(expand=True)
+
+        texts = tk.Frame(head, bg=theme.SURFACE)
+        texts.pack(side=tk.LEFT, padx=(11, 0))
+        tk.Label(texts, text="Actualizaciones", bg=theme.SURFACE, fg=theme.TEXT,
+                 font=theme.font(13, "bold"), anchor=tk.W).pack(fill=tk.X)
+        tk.Label(texts, text="Mantén Voicez Nova al día", bg=theme.SURFACE,
+                 fg=theme.TEXT_MUTED, font=theme.font(8), anchor=tk.W).pack(fill=tk.X)
+
+        theme.button(head, "Cerrar", self.close, kind="ghost", small=True).pack(side=tk.RIGHT)
+
+        tk.Frame(outer, bg=theme.BORDER, height=1).pack(fill=tk.X, pady=(14, 14))
+
+        version_card = tk.Frame(outer, bg=theme.CARD, highlightthickness=1,
+                                highlightbackground=theme.BORDER)
+        version_card.pack(fill=tk.X)
+        row = tk.Frame(version_card, bg=theme.CARD)
+        row.pack(fill=tk.X, padx=14, pady=10)
+
+        info = tk.Frame(row, bg=theme.CARD)
+        info.pack(side=tk.LEFT)
+        tk.Label(info, text="Versión instalada", bg=theme.CARD, fg=theme.TEXT_MUTED,
+                 font=theme.font(8), anchor=tk.W).pack(fill=tk.X)
+        tk.Label(info, text=f"v{updater.APP_VERSION}", bg=theme.CARD, fg=theme.TEXT,
+                 font=theme.font(16, "bold"), anchor=tk.W).pack(fill=tk.X)
+
+        tk.Label(row, text=updater.get_arch_display_name(updater.get_app_architecture()),
+                 bg=theme.ELEVATED, fg=theme.TEXT_MUTED, font=theme.font(8),
+                 padx=9, pady=3).pack(side=tk.RIGHT)
+
+        self.dynamic = tk.Frame(outer, bg=theme.SURFACE)
+        self.dynamic.pack(fill=tk.BOTH, expand=True, pady=(16, 0))
+
+        foot = tk.Frame(outer, bg=theme.SURFACE)
+        foot.pack(fill=tk.X, pady=(12, 0))
+        theme.button(foot, "Cerrar", self.close, kind="ghost", small=True).pack(side=tk.RIGHT)
+        theme.button(foot, "Buscar de nuevo",
+                     lambda: self.app.check_for_updates(silent=False),
+                     kind="secondary", small=True).pack(side=tk.RIGHT, padx=(0, 8))
+
+    def _status_row(self, text, color, bold=False):
+        row = tk.Frame(self.dynamic, bg=theme.SURFACE)
+        row.pack(fill=tk.X, pady=(0, 6))
+        tk.Label(row, text="\u25cf", bg=theme.SURFACE, fg=color,
+                 font=theme.font(9)).pack(side=tk.LEFT, padx=(0, 7))
+        tk.Label(row, text=text, bg=theme.SURFACE, fg=color,
+                 font=theme.font(10, "bold" if bold else "normal"),
+                 anchor=tk.W).pack(side=tk.LEFT, fill=tk.X, expand=True)
+
+    def refresh(self):
+        for widget in self.dynamic.winfo_children():
+            widget.destroy()
+
+        app = self.app
+        state = app.update_state
+        info = app.pending_update
+
+        if state == "checking":
+            self._status_row("Buscando actualizaciones...", theme.ACCENT, bold=True)
+            tk.Label(self.dynamic, text="Consultando las últimas versiones publicadas en GitHub.",
+                     bg=theme.SURFACE, fg=theme.TEXT_MUTED, font=theme.font(9),
+                     anchor=tk.W, justify=tk.LEFT, wraplength=430).pack(fill=tk.X, pady=(6, 0))
+
+        elif state == "available" and info is not None:
+            self._status_row(f"Actualización v{info.version} disponible", theme.ACCENT, bold=True)
+            tk.Label(self.dynamic,
+                     text=f"{updater.get_arch_display_name(info.arch)}  \u00b7  "
+                          f"{updater._format_size(info.size)}",
+                     bg=theme.SURFACE, fg=theme.TEXT_MUTED, font=theme.font(8),
+                     anchor=tk.W).pack(fill=tk.X, pady=(0, 10))
+
+            tk.Label(self.dynamic, text="Novedades", bg=theme.SURFACE, fg=theme.TEXT,
+                     font=theme.font(9, "bold"), anchor=tk.W).pack(fill=tk.X)
+            notes_wrap, notes = theme.text_area(self.dynamic, height=5, mono=False)
+            notes_wrap.pack(fill=tk.BOTH, expand=True, pady=(5, 12))
+            notes.insert("1.0", info.release_notes or "Mejoras generales y correcciones.")
+            notes.config(state=tk.DISABLED)
+
+            actions = tk.Frame(self.dynamic, bg=theme.SURFACE)
+            actions.pack(fill=tk.X)
+            theme.button(actions, "Actualizar ahora", lambda: self._start(info),
+                         kind="success").pack(side=tk.RIGHT)
+            theme.button(actions, "Más tarde", self.close,
+                         kind="ghost", small=True).pack(side=tk.RIGHT, padx=(0, 8))
+
+        elif state == "up_to_date":
+            self._status_row("Estás en la última versión", theme.SUCCESS, bold=True)
+            detail = f"Voicez Nova v{updater.APP_VERSION} está actualizado."
+            if app.last_check_text:
+                detail += f"\nÚltima comprobación: {app.last_check_text}."
+            tk.Label(self.dynamic, text=detail, bg=theme.SURFACE, fg=theme.TEXT_MUTED,
+                     font=theme.font(9), anchor=tk.W, justify=tk.LEFT,
+                     wraplength=430).pack(fill=tk.X, pady=(6, 0))
+
+        elif state == "error":
+            self._status_row("No se pudo comprobar", theme.DANGER, bold=True)
+            message = app.update_error or "Revisa tu conexión a internet e inténtalo de nuevo."
+            if len(message) > 300:
+                message = message[:297].rstrip() + "..."
+            tk.Label(self.dynamic, text=message, bg=theme.SURFACE, fg=theme.TEXT_MUTED,
+                     font=theme.font(9), anchor=tk.W, justify=tk.LEFT,
+                     wraplength=430).pack(fill=tk.X, pady=(6, 12))
+            theme.button(self.dynamic, "Reintentar",
+                         lambda: app.check_for_updates(silent=False),
+                         kind="secondary").pack(anchor=tk.W)
+
+        elif state == "applied":
+            self._status_row("Actualización instalada", theme.SUCCESS, bold=True)
+            tk.Label(self.dynamic,
+                     text="Cierra Voicez Nova y vuelve a abrirlo para usar la nueva versión.",
+                     bg=theme.SURFACE, fg=theme.TEXT_MUTED, font=theme.font(9),
+                     anchor=tk.W, justify=tk.LEFT, wraplength=430).pack(fill=tk.X, pady=(6, 12))
+            theme.button(self.dynamic, "Cerrar Voicez Nova ahora",
+                         self._close_app, kind="secondary").pack(anchor=tk.W)
+
+        else:
+            self._status_row("Sin comprobaciones recientes", theme.TEXT_MUTED, bold=True)
+            tk.Label(self.dynamic,
+                     text="Pulsa «Buscar de nuevo» para consultar si hay una versión nueva.",
+                     bg=theme.SURFACE, fg=theme.TEXT_MUTED, font=theme.font(9),
+                     anchor=tk.W, justify=tk.LEFT, wraplength=430).pack(fill=tk.X, pady=(6, 0))
+
+    def _start(self, info):
+        self.app._open_update_progress(info)
+
+    def _close_app(self):
+        self.close(immediate=True)
+        try:
+            self.app.root.destroy()
+        except tk.TclError:
+            pass
+
+    def close(self, immediate=False):
+        self.app.update_center = None
+        try:
+            self.win.destroy()
+        except tk.TclError:
+            pass
+        if not immediate:
+            self.app._refresh_update_pill()
+
+
 class VoiceManagerWindow:
     def __init__(self, parent, app):
         self.app = app
         self.win = tk.Toplevel(parent)
-        self.win.title("Gestion de voces - Voicez Nova")
-        self.win.geometry("750x600")
-        self.win.configure(bg="#1e1e1e")
+        self.win.title("Gestión de voces - Voicez Nova")
+        self.win.geometry("780x640")
+        self.win.minsize(700, 560)
+        self.win.configure(bg=theme.BG)
         self.win.resizable(True, True)
         self.win.transient(parent)
         self.win.grab_set()
+        theme.configure_styles(self.win)
 
         self.voice_rows = []
         self.build_gui()
+        self._center_on_parent(parent, 780, 640)
+
+    def _center_on_parent(self, parent, width, height):
+        parent.update_idletasks()
+        px = parent.winfo_x()
+        py = parent.winfo_y()
+        pw = parent.winfo_width() or 1000
+        ph = parent.winfo_height() or 740
+        x = max(0, px + (pw - width) // 2)
+        y = max(0, py + (ph - height) // 2)
+        self.win.geometry(f"{width}x{height}+{x}+{y}")
 
     def build_gui(self):
-        header = tk.Label(self.win, text="Gestion de voces", font=("Segoe UI", 14, "bold"),
-                          bg="#1e1e1e", fg="#569cd6")
-        header.pack(pady=(10, 4))
+        header = tk.Frame(self.win, bg=theme.SURFACE, height=66)
+        header.pack(fill=tk.X)
+        header.pack_propagate(False)
 
-        sub = tk.Label(self.win,
-                       text="Estas son las voces SAPI5 instaladas en tu sistema. Usa las fuentes de abajo para instalar mas.",
-                       font=("Segoe UI", 9), bg="#1e1e1e", fg="#808080", wraplength=680)
-        sub.pack(pady=(0, 8))
+        brand = tk.Frame(header, bg=theme.SURFACE)
+        brand.pack(side=tk.LEFT, padx=(20, 0), pady=13)
 
-        # --- Installed voices section ---
-        installed_frame = tk.LabelFrame(self.win, text=" Voces instaladas actualmente ",
-                                        font=("Segoe UI", 10), bg="#1e1e1e", fg="#2ecc71",
-                                        padx=8, pady=8, bd=1, relief=tk.SOLID)
-        installed_frame.pack(fill=tk.BOTH, expand=True, padx=12, pady=(0, 6))
+        badge = tk.Frame(brand, bg=theme.ACCENT, width=38, height=38)
+        badge.pack(side=tk.LEFT)
+        badge.pack_propagate(False)
+        tk.Label(badge, text="VN", bg=theme.ACCENT, fg="#ffffff",
+                 font=theme.font(11, "bold")).pack(expand=True)
 
-        self.installed_container = tk.Frame(installed_frame, bg="#1e1e1e")
-        self.installed_container.pack(fill=tk.BOTH, expand=True, padx=4, pady=4)
+        titles = tk.Frame(brand, bg=theme.SURFACE)
+        titles.pack(side=tk.LEFT, padx=(10, 0))
+        tk.Label(titles, text="Gestión de voces", bg=theme.SURFACE, fg=theme.TEXT,
+                 font=theme.font(13, "bold"), anchor=tk.W).pack(fill=tk.X)
+        tk.Label(titles, text="Voces SAPI5 disponibles en este equipo",
+                 bg=theme.SURFACE, fg=theme.TEXT_MUTED, font=theme.font(8),
+                 anchor=tk.W).pack(fill=tk.X)
 
-        btn_refresh = tk.Button(self.installed_container, text="Actualizar lista",
-                                command=self.refresh_installed_list,
-                                bg="#505050", fg="white", font=("Segoe UI", 9),
-                                relief=tk.FLAT, padx=10, pady=2, cursor="hand2")
-        btn_refresh.pack(anchor=tk.SE, pady=(0, 4))
+        theme.button(header, "Cerrar", self.win.destroy,
+                     kind="ghost", small=True).pack(side=tk.RIGHT, padx=(0, 18), pady=20)
 
-        self.installed_listbox = tk.Listbox(self.installed_container, height=6,
-                                             bg="#2d2d2d", fg="#d4d4d4",
-                                             font=("Consolas", 9), relief=tk.FLAT,
-                                             selectbackground="#094771", border=0)
-        self.installed_listbox.pack(fill=tk.BOTH, expand=True)
+        tk.Frame(self.win, bg=theme.BORDER, height=1).pack(fill=tk.X)
 
-        btn_preview = tk.Button(self.installed_container, text="Probar seleccionada",
-                                command=self.preview_selected,
-                                bg="#3a3a3a", fg="#4ec9b0", font=("Segoe UI", 9, "bold"),
-                                relief=tk.FLAT, padx=10, pady=2, cursor="hand2")
-        btn_preview.pack(anchor=tk.SE, pady=(4, 0))
+        content = tk.Frame(self.win, bg=theme.BG)
+        content.pack(fill=tk.BOTH, expand=True, padx=18, pady=14)
 
-        # --- Sources section ---
-        sources_frame = tk.LabelFrame(self.win, text=" Fuentes para instalar voces ",
-                                      font=("Segoe UI", 10), bg="#1e1e1e", fg="#e67e22",
-                                      padx=8, pady=8, bd=1, relief=tk.SOLID)
-        sources_frame.pack(fill=tk.X, padx=12, pady=(0, 6))
+        installed_card = theme.Card(
+            content,
+            title="Voces instaladas",
+            subtitle="Selecciona una voz y pruébala antes de asignarla",
+            action=("Actualizar lista", self.refresh_installed_list),
+        )
+        installed_card.pack(fill=tk.BOTH, expand=True)
+
+        self.installed_listbox = theme.listbox(installed_card.body, height=7)
+        self.installed_listbox.pack(fill=tk.BOTH, expand=True, pady=(0, 10))
+
+        installed_actions = tk.Frame(installed_card.body, bg=theme.CARD)
+        installed_actions.pack(fill=tk.X)
+        tk.Label(installed_actions,
+                 text="Las voces nuevas aparecen al reiniciar la aplicación.",
+                 bg=theme.CARD, fg=theme.TEXT_FAINT, font=theme.font(8),
+                 anchor=tk.W).pack(side=tk.LEFT)
+        theme.button(installed_actions, "Probar seleccionada", self.preview_selected,
+                     kind="primary", small=True).pack(side=tk.RIGHT)
+
+        sources_card = theme.Card(
+            content,
+            title="Instalar más voces",
+            subtitle="Fuentes gratuitas compatibles con SAPI5",
+        )
+        sources_card.pack(fill=tk.X, pady=(14, 0))
 
         sources = [
-            ("Voces de Windows (Settings)",
-             "Instala voces directamente desde Configuracion de Windows.",
+            ("Voces de Windows",
+             "Instala voces directamente desde Configuración de Windows.",
              self.open_windows_speech),
-            ("RHVoice - Gratuito y open source",
-             "Voces naturales en varios idiomas. Descarga el instalador y ejecutalo.",
+            ("RHVoice — Gratuito y open source",
+             "Voces naturales en varios idiomas. Descarga el instalador y ejecútalo.",
              self.open_rhvoice),
             ("NaturalVoiceSAPIAdapter",
              "Convierte las voces modernas de Microsoft Edge en voces SAPI5.",
              self.open_nvsa),
-            ("Balabolka - Pagina de voces",
+            ("Balabolka — Página de voces",
              "Lista de motores TTS gratuitos compatibles con SAPI5.",
              self.open_balabolka_voices),
         ]
 
         for title, desc, cmd in sources:
-            row = tk.Frame(sources_frame, bg="#252526", pady=3, padx=6)
-            row.pack(fill=tk.X, pady=1)
+            row = tk.Frame(sources_card.body, bg=theme.INPUT,
+                           highlightthickness=1, highlightbackground=theme.BORDER)
+            row.pack(fill=tk.X, pady=(0, 6))
 
-            info = tk.Frame(row, bg="#252526")
-            info.pack(side=tk.LEFT, fill=tk.X, expand=True)
+            info = tk.Frame(row, bg=theme.INPUT)
+            info.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=10, pady=7)
 
-            tk.Label(info, text=title, font=("Segoe UI", 10, "bold"),
-                     bg="#252526", fg="#d4d4d4", anchor=tk.W).pack(fill=tk.X)
+            tk.Label(info, text=title, font=theme.font(9, "bold"),
+                     bg=theme.INPUT, fg=theme.TEXT, anchor=tk.W).pack(fill=tk.X)
+            tk.Label(info, text=desc, font=theme.font(8),
+                     bg=theme.INPUT, fg=theme.TEXT_MUTED, anchor=tk.W,
+                     justify=tk.LEFT, wraplength=520).pack(fill=tk.X, pady=(1, 0))
 
-            tk.Label(info, text=desc, font=("Segoe UI", 8),
-                     bg="#252526", fg="#808080", anchor=tk.W, wraplength=450).pack(fill=tk.X)
-
-            tk.Button(row, text="Abrir", command=cmd,
-                      bg="#e67e22", fg="white", font=("Segoe UI", 9, "bold"),
-                      relief=tk.FLAT, padx=12, pady=2, cursor="hand2").pack(side=tk.RIGHT, padx=(4, 0))
+            theme.button(row, "Abrir", cmd, kind="secondary",
+                         small=True).pack(side=tk.RIGHT, padx=9, pady=8)
 
         self.refresh_installed_list()
 
@@ -873,6 +1377,7 @@ def set_app_icon(root):
                 pass
 
 if __name__ == "__main__":
+    updater.cleanup_old_update_files()
     root = tk.Tk()
     set_app_icon(root)
     app = VoicezNova(root)

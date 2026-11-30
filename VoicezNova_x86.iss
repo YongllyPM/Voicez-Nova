@@ -2,7 +2,7 @@
 ; Creado por YongllyPM
 
 #define MyAppName "Voicez Nova"
-#define MyAppVersion "1.0.1"
+#define MyAppVersion "1.0.2"
 #define MyAppPublisher "YongllyPM"
 #define MyAppURL "https://github.com/YongllyPM/Voicez-Nova"
 #define MyAppExeName "VoicezNova.exe"
@@ -25,8 +25,10 @@ Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
 PrivilegesRequired=admin
+CloseApplications=no
+RestartApplications=no
 UninstallDisplayIcon={app}\{#MyAppExeName}
-ArchitecturesAllowed=x86
+ArchitecturesAllowed=x86compatible
 
 [Languages]
 Name: "spanish"; MessagesFile: "compiler:Languages\Spanish.isl"

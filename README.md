@@ -1,6 +1,6 @@
 # Voicez Nova
 
-**Version Beta** — Creado por YongllyPM
+**Versión 1.0.2** - Creado por YongllyPM
 
 Voicez Nova es una aplicación de escritorio para Windows que permite convertir conversaciones de texto a audio, asignando diferentes voces SAPI5 a cada personaje. Ideal para crear diálogos, narraciones y contenido multimedia multipersonaje de forma gratuita y 100% local.
 
@@ -17,10 +17,26 @@ Voicez Nova es una aplicación de escritorio para Windows que permite convertir 
 
 ## Requisitos
 
-- Windows 10 u 11 (64 bits)
+- Windows 10 u 11 (64 bits o 32 bits)
 - Python 3.12+ (se instala automáticamente con el instalador)
 - pywin32 (se instala automáticamente con el instalador)
 - Al menos una voz SAPI5 instalada (Windows incluye Microsoft David y Zira)
+
+## Actualizaciones automáticas
+
+- Al abrir la aplicación se comprueba si hay una versión nueva en GitHub Releases (y cada 6 horas mientras siga abierta).
+- Si hay una actualización, se muestra la versión, la arquitectura compatible (32/64 bits) y las novedades, con las opciones **Aceptar y actualizar** u **Omitir por ahora**.
+- Al aceptar, la descarga y la instalación se hacen solas, con barras de progreso. Solo hay que esperar (Windows puede pedir permiso de administrador).
+- Al terminar, cierra Voicez Nova y vuelve a abrirlo para usar la nueva versión.
+- El botón de actualizaciones de la cabecera muestra el estado: **Actualizado · vX.Y.Z**, **Comprobando**, **Sin conexión** o **Actualización vX.Y.Z**. Al pulsarlo se abre el centro de actualizaciones con la versión instalada y, si la omitiste antes, la opción de instalarla en ese momento.
+- También puedes comprobarlo manualmente desde ese mismo botón con **Buscar de nuevo**.
+
+Para que cada equipo reciba la versión correcta, cada release de GitHub debe incluir los dos instaladores:
+
+```
+VoicezNova_Setup_v<version>_x64.exe
+VoicezNova_Setup_v<version>_x86.exe
+```
 
 ## Instalación
 
@@ -71,6 +87,11 @@ Ejecuta **`Desinstalar Voicez Nova.bat`** como administrador. Esto eliminará lo
 ```
 Voicez-Nova/
 ├── voicez_nova.py              # Aplicación principal
+├── ui_theme.py                 # Tema visual y widgets compartidos
+├── updater.py                  # Actualizador automático (GitHub Releases)
+├── build.py / build.bat        # Compila x64 + x86 e instaladores
+├── VoicezNova.iss              # Instalador Inno Setup (64 bits)
+├── VoicezNova_x86.iss          # Instalador Inno Setup (32 bits)
 ├── Instalar Voicez Nova.bat     # Instalador
 ├── Desinstalar Voicez Nova.bat  # Desinstalador
 ├── install.ps1                  # Script de instalación
@@ -79,6 +100,8 @@ Voicez-Nova/
 ├── logo.ico                      # Icono
 └── README.md                    # Este archivo
 ```
+
+Para publicar una actualización: sube la versión en `updater.py` y en los dos archivos `.iss`, ejecuta `build.bat` y adjunta los dos instaladores generados en `installer\` al mismo release de GitHub.
 
 ## Notas
 

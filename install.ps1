@@ -49,6 +49,10 @@ Write-Host "[3/4] Instalando Voicez Nova..." -ForegroundColor Yellow
 try {
     if (-not (Test-Path $AppDir)) { New-Item -ItemType Directory -Path $AppDir -Force | Out-Null }
     Copy-Item -Path $ScriptPath -Destination $AppDir -Force
+    $UpdaterSrc = Join-Path $PSScriptRoot "updater.py"
+    if (Test-Path $UpdaterSrc) { Copy-Item -Path $UpdaterSrc -Destination $AppDir -Force }
+    $ThemeSrc = Join-Path $PSScriptRoot "ui_theme.py"
+    if (Test-Path $ThemeSrc) { Copy-Item -Path $ThemeSrc -Destination $AppDir -Force }
     $IconSrc = Join-Path $PSScriptRoot "logo.ico"
     if (Test-Path $IconSrc) { Copy-Item -Path $IconSrc -Destination $AppDir -Force }
 
