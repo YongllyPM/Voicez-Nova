@@ -15,6 +15,12 @@ automatic updater can tell apart:
 
 Upload BOTH files to the same GitHub release so each PC downloads the build
 that matches its architecture.
+
+Code signing (required for Smart App Control / SmartScreen):
+
+    Set VOICEZ_SIGN_PFX to a .pfx file (plus VOICEZ_SIGN_PFX_PASSWORD), or
+    VOICEZ_SIGN_THUMBPRINT, or VOICEZ_SIGN_SUBJECT, and the build signs both
+    executables and both installers with signtool. See SIGNING.md.
 """
 
 from __future__ import annotations
@@ -104,6 +110,80 @@ def find_iscc() -> str | None:
     return None
 
 
+def find_signtool() -> str | None:
+    """Locate signtool.exe (PATH or the Windows SDK)."""
+    found = shutil.which("signtool")
+    if found:
+        return found
+    roots = [
+        os.environ.get("ProgramFiles(x86)"),
+        os.environ.get("ProgramFiles"),
+    ]
+    candidates: list[str] = []
+    for root in roots:
+        if not root:
+            continue
+        candidates.extend(
+            glob.glob(os.path.join(root, "Windows Kits", "10", "bin", "*", "x64", "signtool.exe"))
+        )
+        candidates.extend(
+            glob.glob(os.path.join(root, "Windows Kits", "10", "bin", "*", "x86", "signtool.exe"))
+        )
+    if not candidates:
+        return None
+    # Prefer the newest SDK, and the x64 tool.
+    candidates.sort(key=lambda p: ("x64" in p.lower(), p), reverse=True)
+    return candidates[0]
+
+
+def signing_selector() -> list[str] | None:
+    """Return the signtool certificate selector from the environment, if configured."""
+    pfx = os.environ.get("VOICEZ_SIGN_PFX")
+    if pfx:
+        selector = ["/f", pfx]
+        password = os.environ.get("VOICEZ_SIGN_PFX_PASSWORD")
+        if password:
+            selector += ["/p", password]
+        return selector
+    thumbprint = os.environ.get("VOICEZ_SIGN_THUMBPRINT")
+    if thumbprint:
+        return ["/sha1", thumbprint.replace(" ", "")]
+    subject = os.environ.get("VOICEZ_SIGN_SUBJECT")
+    if subject:
+        return ["/n", subject]
+    return None
+
+
+def sign_file(path: str) -> bool:
+    """Sign a binary with Authenticode. Returns False when no certificate is configured."""
+    selector = signing_selector()
+    if selector is None:
+        return False
+    signtool = find_signtool()
+    if signtool is None:
+        raise SystemExit(
+            "Hay un certificado configurado pero no se encontró signtool.exe.\n"
+            "Instala el Windows SDK (https://developer.microsoft.com/windows/downloads/windows-sdk/)\n"
+            "o firma en la nube con SignPath (ver SIGNING.md)."
+        )
+    timestamp = os.environ.get("VOICEZ_SIGN_TIMESTAMP", "http://timestamp.digicert.com")
+    print(f">> Firmando: {path}")
+    result = subprocess.run(
+        [signtool, "sign", "/fd", "SHA256", "/tr", timestamp, "/td", "SHA256", *selector, path]
+    )
+    if result.returncode != 0:
+        raise SystemExit(f"signtool no pudo firmar {path}")
+    verify = subprocess.run(
+        [signtool, "verify", "/pa", path], capture_output=True, text=True
+    )
+    if verify.returncode != 0:
+        print(verify.stdout.strip())
+        print(verify.stderr.strip())
+        raise SystemExit(f"La firma de {path} no se pudo verificar")
+    print(f"OK: firma verificada ({path})")
+    return True
+
+
 def build_binary(arch: str, clean: bool = False) -> None:
     python = python_for(arch)
     if python is None:
@@ -128,6 +208,7 @@ def build_binary(arch: str, clean: bool = False) -> None:
     exe = os.path.join(dist, "VoicezNova.exe")
     if not os.path.exists(exe):
         raise SystemExit(f"PyInstaller no generó {exe}")
+    sign_file(exe)
     print(f"OK: {exe}")
 
 
@@ -146,6 +227,12 @@ def main() -> None:
     print("=" * 46)
 
     check_versions()
+
+    if signing_selector() is None:
+        print()
+        print("AVISO: no hay certificado de firma configurado.")
+        print("Los .exe quedarán SIN FIRMAR y Control Inteligente de Aplicaciones")
+        print("(Smart App Control) o SmartScreen pueden bloquearlos. Ver SIGNING.md.")
 
     if build_x64:
         build_binary("x64", clean=clean)
@@ -179,6 +266,8 @@ def main() -> None:
     print(" Compilación terminada")
     print("=" * 46)
     existing = [p for p in installer_paths if os.path.exists(p)]
+    for path in existing:
+        sign_file(path)
     if existing:
         print("Sube estos instaladores al mismo release de GitHub:")
         for path in existing:

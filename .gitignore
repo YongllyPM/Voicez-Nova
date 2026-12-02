@@ -4,3 +4,6 @@ build/
 installer/
 __pycache__/
 *.pyc
+*.pfx
+*.p12
+*.pvk

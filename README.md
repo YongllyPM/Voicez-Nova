@@ -18,9 +18,10 @@ Voicez Nova es una aplicación de escritorio para Windows que permite convertir 
 ## Requisitos
 
 - Windows 10 u 11 (64 bits o 32 bits)
-- Python 3.12+ (se instala automáticamente con el instalador)
-- pywin32 (se instala automáticamente con el instalador)
 - Al menos una voz SAPI5 instalada (Windows incluye Microsoft David y Zira)
+
+El instalador `.exe` de GitHub Releases ya incluye Python y pywin32; no hace falta instalarlos
+por separado. Solo necesitas Python 3.12 si vas a ejecutar el proyecto desde el código fuente.
 
 ## Actualizaciones automáticas
 
@@ -40,19 +41,32 @@ VoicezNova_Setup_v<version>_x86.exe
 
 ## Instalación
 
-1. Descarga la carpeta `Voicez-Nova`.
-2. Ejecuta **`Instalar Voicez Nova.bat`** como administrador (haz clic derecho > "Ejecutar como administrador").
-3. El instalador verificará Python, instalará dependencias y creará un acceso directo en el escritorio.
-4. Usa el acceso directo **"Voicez Nova"** para abrir la aplicación.
+1. Descarga el instalador de tu arquitectura desde
+   [GitHub Releases](https://github.com/YongllyPM/Voicez-Nova/releases):
+   `VoicezNova_Setup_v<versión>_x64.exe` (64 bits) o
+   `VoicezNova_Setup_v<versión>_x86.exe` (32 bits).
+2. Ejecútalo. Instala la aplicación y crea los accesos directos.
+3. Abre **Voicez Nova** desde el escritorio o el menú Inicio.
 
-### Instalación manual (sin el instalador)
+### Si Windows bloquea la instalación
 
-Si ya tienes Python y pywin32:
+Windows 11 puede mostrar un aviso de **Control Inteligente de Aplicaciones** (Smart App Control)
+o de SmartScreen porque los binarios todavía no están firmados. Para que eso deje de pasar hay que
+firmar las compilaciones con un certificado de confianza; en [SIGNING.md](SIGNING.md) están las
+opciones (incluida una gratuita para proyectos open source) y cómo hacerlo.
+
+### Instalación desde el código fuente
+
+Si prefieres ejecutar el proyecto sin compilarlo, necesitas Python 3.12 con pywin32:
 
 ```
-cd C:\Users\LENOVO\Desktop\Voicez-Nova
+pip install pywin32
 python voicez_nova.py
 ```
+
+También existe `Instalar Voicez Nova.bat`, que instala Python y las dependencias automáticamente,
+pero está pensado para desarrollo: descarga y ejecuta binarios, algo que los antivirus suelen marcar
+como sospechoso. Para uso normal usa el instalador de Releases.
 
 ## Cómo usar
 
@@ -92,6 +106,7 @@ Voicez-Nova/
 ├── build.py / build.bat        # Compila x64 + x86 e instaladores
 ├── VoicezNova.iss              # Instalador Inno Setup (64 bits)
 ├── VoicezNova_x86.iss          # Instalador Inno Setup (32 bits)
+├── SIGNING.md                  # Firma de código y Control Inteligente de Aplicaciones
 ├── Instalar Voicez Nova.bat     # Instalador
 ├── Desinstalar Voicez Nova.bat  # Desinstalador
 ├── install.ps1                  # Script de instalación
