@@ -124,7 +124,6 @@ Voicez-Nova/
 ├── VoicezNova_x86.iss          # Instalador Inno Setup (32 bits)
 ├── SIGNING.md                  # Firma de código y Control Inteligente de Aplicaciones
 ├── PRIVACY.md                  # Política de privacidad
-├── LICENSE                     # Licencia MIT
 ├── Instalar Voicez Nova.bat     # Instalador
 ├── Desinstalar Voicez Nova.bat  # Desinstalador
 ├── install.ps1                  # Script de instalación
@@ -144,8 +143,7 @@ Para publicar una actualización: sube la versión en `updater.py` y en los dos 
 
 ## Licencia
 
-Este proyecto se distribuye bajo la **licencia MIT**. Consulta el archivo [LICENSE](LICENSE).
-
-Puedes usar, copiar, modificar, fusionar, publicar, distribuir, sublicenciar y vender copias del
-software, incluido su uso comercial, siempre que se conserve el aviso de copyright y el texto de la
-licencia. El software se ofrece sin garantías.
+- **Uso personal**: Permitido y gratuito.
+- **Forks y modificaciones**: Permitidos para uso personal.
+- **Comercialización**: Prohibida sin autorización expresa del autor (YongllyPM).
+- **Comercialización oficial**: Solo YongllyPM puede comercializar este software.
