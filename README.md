@@ -39,6 +39,22 @@ VoicezNova_Setup_v<version>_x64.exe
 VoicezNova_Setup_v<version>_x86.exe
 ```
 
+## Code signing policy
+
+**Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org).**
+
+Voicez Nova se distribuye como ejecutables de Windows. La política del proyecto es firmar todas las
+versiones publicadas a partir de la incorporación de la firma de código, con un certificado
+proporcionado por SignPath Foundation, compilando siempre desde el código de este repositorio en un
+flujo automatizado. Cada solicitud de firma se aprueba manualmente antes de publicar la versión.
+
+Roles del proyecto:
+
+- **Autores y revisores:** [YongllyPM](https://github.com/YongllyPM)
+- **Aprobador de firma:** [YongllyPM](https://github.com/YongllyPM)
+
+Política de privacidad: [PRIVACY.md](PRIVACY.md).
+
 ## Instalación
 
 1. Descarga el instalador de tu arquitectura desde
@@ -107,6 +123,7 @@ Voicez-Nova/
 ├── VoicezNova.iss              # Instalador Inno Setup (64 bits)
 ├── VoicezNova_x86.iss          # Instalador Inno Setup (32 bits)
 ├── SIGNING.md                  # Firma de código y Control Inteligente de Aplicaciones
+├── PRIVACY.md                  # Política de privacidad
 ├── Instalar Voicez Nova.bat     # Instalador
 ├── Desinstalar Voicez Nova.bat  # Desinstalador
 ├── install.ps1                  # Script de instalación
