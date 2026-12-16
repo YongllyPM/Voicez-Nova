@@ -1166,7 +1166,7 @@ class VoiceManagerWindow:
 
         self.voice_rows = []
         self.build_gui()
-        self._center_on_parent(parent, 780, 640)
+        self._center_on_parent(parent, 820, 760)
 
     def _center_on_parent(self, parent, width, height):
         parent.update_idletasks()
@@ -1194,7 +1194,7 @@ class VoiceManagerWindow:
 
         titles = tk.Frame(brand, bg=theme.SURFACE)
         titles.pack(side=tk.LEFT, padx=(10, 0))
-        tk.Label(titles, text="Gestión de voces", bg=theme.SURFACE, fg=theme.TEXT,
+        tk.Label(titles, text="Gesti\u00f3n de voces", bg=theme.SURFACE, fg=theme.TEXT,
                  font=theme.font(13, "bold"), anchor=tk.W).pack(fill=tk.X)
         tk.Label(titles, text="Voces SAPI5 disponibles en este equipo",
                  bg=theme.SURFACE, fg=theme.TEXT_MUTED, font=theme.font(8),
@@ -1211,41 +1211,81 @@ class VoiceManagerWindow:
         installed_card = theme.Card(
             content,
             title="Voces instaladas",
-            subtitle="Selecciona una voz y pruébala antes de asignarla",
+            subtitle="Selecciona una voz y pru\u00e9bala antes de asignarla",
             action=("Actualizar lista", self.refresh_installed_list),
         )
         installed_card.pack(fill=tk.BOTH, expand=True)
 
-        self.installed_listbox = theme.listbox(installed_card.body, height=7)
+        self.installed_listbox = theme.listbox(installed_card.body, height=6)
         self.installed_listbox.pack(fill=tk.BOTH, expand=True, pady=(0, 10))
 
         installed_actions = tk.Frame(installed_card.body, bg=theme.CARD)
         installed_actions.pack(fill=tk.X)
         tk.Label(installed_actions,
-                 text="Las voces nuevas aparecen al reiniciar la aplicación.",
+                 text="Las voces nuevas aparecen al reiniciar la aplicaci\u00f3n.",
                  bg=theme.CARD, fg=theme.TEXT_FAINT, font=theme.font(8),
                  anchor=tk.W).pack(side=tk.LEFT)
         theme.button(installed_actions, "Probar seleccionada", self.preview_selected,
                      kind="primary", small=True).pack(side=tk.RIGHT)
 
+        # --- Catálogo (tipo tienda) ---
+        catalog_card = theme.Card(
+            content,
+            title="Cat\u00e1logo de voces",
+            subtitle="Descarga voces SAPI5. La previsualizaci\u00f3n se activar\u00e1 cuando haya muestra.",
+        )
+        catalog_card.pack(fill=tk.BOTH, expand=True, pady=(14, 0))
+
+        filters = tk.Frame(catalog_card.body, bg=theme.CARD)
+        filters.pack(fill=tk.X, pady=(0, 8))
+
+        tk.Label(filters, text="Idioma:", bg=theme.CARD, fg=theme.TEXT_MUTED,
+                 font=theme.font(8)).pack(side=tk.LEFT)
+        self.catalog_lang_var = tk.StringVar(value="Todos")
+        self.catalog_lang_menu = tk.OptionMenu(filters, self.catalog_lang_var, "Todos")
+        self.catalog_lang_menu.config(bg=theme.INPUT, fg=theme.TEXT, font=theme.font(8),
+                                      highlightthickness=0, bd=0, activebackground=theme.HOVER)
+        self.catalog_lang_menu["menu"].config(bg=theme.INPUT, fg=theme.TEXT)
+        self.catalog_lang_menu.pack(side=tk.LEFT, padx=(6, 14))
+
+        tk.Label(filters, text="G\u00e9nero:", bg=theme.CARD, fg=theme.TEXT_MUTED,
+                 font=theme.font(8)).pack(side=tk.LEFT)
+        self.catalog_gender_var = tk.StringVar(value="Todos")
+        self.catalog_gender_menu = tk.OptionMenu(filters, self.catalog_gender_var, "Todos", "Hombre", "Mujer")
+        self.catalog_gender_menu.config(bg=theme.INPUT, fg=theme.TEXT, font=theme.font(8),
+                                        highlightthickness=0, bd=0, activebackground=theme.HOVER)
+        self.catalog_gender_menu["menu"].config(bg=theme.INPUT, fg=theme.TEXT)
+        self.catalog_gender_menu.pack(side=tk.LEFT, padx=(6, 14))
+
+        theme.button(filters, "Aplicar", self.render_catalog,
+                     kind="secondary", small=True).pack(side=tk.LEFT)
+
+        self.catalog_container = tk.Frame(catalog_card.body, bg=theme.CARD)
+        self.catalog_container.pack(fill=tk.BOTH, expand=True)
+
+        self.catalog_status = tk.Label(catalog_card.body,
+                                       text="Cat\u00e1logo local. Las descargas abren la fuente oficial.",
+                                       bg=theme.CARD, fg=theme.TEXT_FAINT, font=theme.font(8), anchor=tk.W)
+        self.catalog_status.pack(fill=tk.X, pady=(6, 0))
+
         sources_card = theme.Card(
             content,
-            title="Instalar más voces",
+            title="Instalar m\u00e1s voces",
             subtitle="Fuentes gratuitas compatibles con SAPI5",
         )
         sources_card.pack(fill=tk.X, pady=(14, 0))
 
         sources = [
             ("Voces de Windows",
-             "Instala voces directamente desde Configuración de Windows.",
+             "Instala voces directamente desde Configuraci\u00f3n de Windows.",
              self.open_windows_speech),
-            ("RHVoice — Gratuito y open source",
-             "Voces naturales en varios idiomas. Descarga el instalador y ejecútalo.",
+            ("RHVoice - Gratuito y open source",
+             "Voces naturales en varios idiomas. Descarga el instalador y ejec\u00fatalo.",
              self.open_rhvoice),
             ("NaturalVoiceSAPIAdapter",
              "Convierte las voces modernas de Microsoft Edge en voces SAPI5.",
              self.open_nvsa),
-            ("Balabolka — Página de voces",
+            ("Balabolka - P\u00e1gina de voces",
              "Lista de motores TTS gratuitos compatibles con SAPI5.",
              self.open_balabolka_voices),
         ]
@@ -1267,6 +1307,9 @@ class VoiceManagerWindow:
             theme.button(row, "Abrir", cmd, kind="secondary",
                          small=True).pack(side=tk.RIGHT, padx=9, pady=8)
 
+        self.catalog_voices = self._default_catalog()
+        self._refresh_catalog_filters()
+        self.render_catalog()
         self.refresh_installed_list()
 
     def refresh_installed_list(self):
@@ -1352,6 +1395,138 @@ class VoiceManagerWindow:
     def open_balabolka_voices(self):
         import webbrowser
         webbrowser.open("https://www.cross-plus-a.com/voice.htm")
+
+    # --- Catálogo de voces ---
+    def _default_catalog(self):
+        # Catálogo local. "download_url" apunta a la fuente oficial (no se alojan instaladores aquí).
+        # "preview_url": cuando exista una muestra corta, se pondrá aquí; mientras tanto el botón queda gris.
+        arch = "x64" if sys.maxsize > 2**32 else "x86"
+        rhvoice_url = "https://rhvoice.org/download/"
+        return [
+            {
+                "name": "RHVoice - Mateo",
+                "language": "Español (Latinoamérica)",
+                "gender": "Hombre",
+                "engine": "RHVoice (SAPI5)",
+                "arch": "x64/x86",
+                "preview_url": "",
+                "download_url": "https://github.com/RHVoice/mateo-spa/releases/latest",
+                "notes": "Voz española latinoamericana. Instala el paquete para Windows (SAPI5).",
+            },
+            {
+                "name": "RHVoice - Español (paquete de idioma)",
+                "language": "Español",
+                "gender": "Hombre/Mujer",
+                "engine": "RHVoice (SAPI5)",
+                "arch": "x64/x86",
+                "preview_url": "",
+                "download_url": rhvoice_url,
+                "notes": "Instalador de RHVoice con voces en español. Elige la voz durante la instalación.",
+            },
+            {
+                "name": "Microsoft Windows - Voces del sistema",
+                "language": "Según tu Windows",
+                "gender": "Hombre/Mujer",
+                "engine": "Windows (SAPI5)",
+                "arch": "x64/x86",
+                "preview_url": "",
+                "download_url": "ms-settings:speech",
+                "notes": "Abre Configuración de Windows para agregar voces de idioma.",
+            },
+            {
+                "name": "NaturalVoiceSAPIAdapter (voces neurales)",
+                "language": "Varios",
+                "gender": "Hombre/Mujer",
+                "engine": "SAPI5 (avanzado)",
+                "arch": arch,
+                "preview_url": "",
+                "download_url": "https://github.com/gexgd0419/NaturalVoiceSAPIAdapter/releases/latest",
+                "notes": "Convierte voces naturales de Microsoft en SAPI5. Instalación avanzada.",
+            },
+        ]
+
+    def _refresh_catalog_filters(self):
+        langs = sorted({v["language"] for v in self.catalog_voices})
+        menu = self.catalog_lang_menu["menu"]
+        menu.delete(0, "end")
+        for opt in ["Todos"] + langs:
+            menu.add_command(label=opt, command=lambda v=opt: self.catalog_lang_var.set(v))
+        if self.catalog_lang_var.get() not in (["Todos"] + langs):
+            self.catalog_lang_var.set("Todos")
+
+    def render_catalog(self):
+        for w in self.catalog_container.winfo_children():
+            w.destroy()
+        lang = self.catalog_lang_var.get()
+        gender = self.catalog_gender_var.get()
+        for v in self.catalog_voices:
+            if lang != "Todos" and v["language"] != lang:
+                continue
+            g = v.get("gender", "")
+            if gender == "Hombre" and g not in ("Hombre", "Hombre/Mujer"):
+                continue
+            if gender == "Mujer" and g not in ("Mujer", "Hombre/Mujer"):
+                continue
+            self._create_catalog_row(v)
+        if not self.catalog_container.winfo_children():
+            tk.Label(self.catalog_container, text="No hay voces para ese filtro.",
+                     bg=theme.CARD, fg=theme.TEXT_MUTED, font=theme.font(9)).pack(anchor="w", pady=8)
+
+    def _create_catalog_row(self, voice):
+        row = tk.Frame(self.catalog_container, bg=theme.INPUT,
+                       highlightthickness=1, highlightbackground=theme.BORDER)
+        row.pack(fill=tk.X, pady=(0, 6))
+
+        info = tk.Frame(row, bg=theme.INPUT)
+        info.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=10, pady=7)
+
+        title = f"{voice['name']}  ·  {voice['gender']}"
+        tk.Label(info, text=title, font=theme.font(9, "bold"),
+                 bg=theme.INPUT, fg=theme.TEXT, anchor=tk.W).pack(fill=tk.X)
+        meta = f"{voice['language']}  ·  {voice['engine']}  ·  {voice['arch']}"
+        tk.Label(info, text=meta, font=theme.font(8),
+                 bg=theme.INPUT, fg=theme.TEXT_MUTED, anchor=tk.W).pack(fill=tk.X, pady=(1, 0))
+        tk.Label(info, text=voice.get("notes", ""), font=theme.font(8),
+                 bg=theme.INPUT, fg=theme.TEXT_FAINT, anchor=tk.W,
+                 justify=tk.LEFT, wraplength=460).pack(fill=tk.X, pady=(2, 0))
+
+        actions = tk.Frame(row, bg=theme.INPUT)
+        actions.pack(side=tk.RIGHT, padx=9, pady=8)
+
+        has_preview = bool(voice.get("preview_url"))
+        if has_preview:
+            theme.button(actions, "▶ Previsualizar",
+                         lambda v=voice: self.preview_catalog_voice(v),
+                         kind="secondary", small=True).pack(side=tk.LEFT, padx=(0, 6))
+        else:
+            # Botón gris/deshabilitado cuando no hay muestra de previsualización
+            disabled = tk.Label(actions, text="▶ Previsualizar", bg=theme.BORDER, fg=theme.TEXT_FAINT,
+                                font=theme.font(8, "bold"), padx=10, pady=6, cursor="arrow")
+            disabled.pack(side=tk.LEFT, padx=(0, 6))
+
+        theme.button(actions, "Descargar",
+                     lambda v=voice: self.download_catalog_voice(v),
+                     kind="primary", small=True).pack(side=tk.LEFT)
+
+    def preview_catalog_voice(self, voice):
+        url = voice.get("preview_url")
+        if not url:
+            messagebox.showinfo("Previsualización no disponible",
+                                "Esta voz aún no tiene una muestra de previsualización.")
+            return
+        import webbrowser
+        webbrowser.open(url)
+
+    def download_catalog_voice(self, voice):
+        url = voice.get("download_url", "")
+        if not url:
+            return
+        if url.startswith("ms-settings:"):
+            self.open_windows_speech()
+            return
+        import webbrowser
+        webbrowser.open(url)
+        self.catalog_status.config(text=f"Abriendo descarga: {voice['name']}")
 
 
 def set_app_icon(root):

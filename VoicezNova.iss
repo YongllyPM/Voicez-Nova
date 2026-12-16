@@ -2,7 +2,7 @@
 ; Creado por YongllyPM
 
 #define MyAppName "Voicez Nova"
-#define MyAppVersion "1.0.2"
+#define MyAppVersion "1.0.3"
 #define MyAppPublisher "YongllyPM"
 #define MyAppURL "https://github.com/YongllyPM/Voicez-Nova"
 #define MyAppExeName "VoicezNova.exe"
