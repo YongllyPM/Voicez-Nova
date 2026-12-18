@@ -229,9 +229,14 @@ class VoicezNova:
 
         convo_actions = tk.Frame(convo.body, bg=theme.CARD)
         convo_actions.pack(fill=tk.X, pady=(12, 0))
+        self.btn_paste = theme.button(convo_actions, "Pegar",
+                                      self.paste_from_clipboard, kind="secondary")
+        self.btn_paste.pack(side=tk.LEFT)
         self.btn_parse = theme.button(convo_actions, "Detectar personajes",
                                       self.parse_conversation, kind="primary")
-        self.btn_parse.pack(side=tk.LEFT)
+        self.btn_parse.pack(side=tk.LEFT, padx=(8, 0))
+        theme.button(convo_actions, "Limpiar", self.clear_conversation,
+                     kind="ghost", small=True).pack(side=tk.LEFT, padx=(8, 0))
         tk.Label(convo_actions, text="Las voces se asignan autom\u00e1ticamente",
                  bg=theme.CARD, fg=theme.TEXT_FAINT,
                  font=theme.font(8)).pack(side=tk.LEFT, padx=(12, 0))
@@ -249,6 +254,13 @@ class VoicezNova:
                                  subtitle="Elige una voz para cada personaje",
                                  action=("Gestionar", self.open_voice_manager))
         voices_card.grid(row=0, column=0, sticky="nsew")
+        # Acceso rápido al catálogo de voces (dentro de Gestión de voces)
+        voices_actions = tk.Frame(voices_card.body, bg=theme.CARD)
+        voices_actions.pack(fill=tk.X, pady=(0, 8))
+        theme.button(voices_actions, "Cat\u00e1logo de voces", self.open_voice_catalog,
+                     kind="secondary", small=True).pack(side=tk.LEFT)
+        theme.button(voices_actions, "Actualizar voces", self.refresh_voices_after_install,
+                     kind="ghost", small=True).pack(side=tk.LEFT, padx=(6, 0))
 
         self.voice_scroll = theme.ScrollFrame(voices_card.body, bg=theme.CARD)
         self.voice_scroll.pack(fill=tk.BOTH, expand=True)
@@ -672,8 +684,38 @@ class VoicezNova:
         except tk.TclError:
             self.update_center = None
 
+    def paste_from_clipboard(self):
+        try:
+            text = self.root.clipboard_get()
+        except tk.TclError:
+            self.set_status("El portapapeles est\u00e1 vac\u00edo o no tiene texto.")
+            return
+        if not text:
+            self.set_status("El portapapeles est\u00e1 vac\u00edo.")
+            return
+        self.txt_input.delete("1.0", tk.END)
+        self.txt_input.insert("1.0", text)
+        self.set_status("Texto pegado desde el portapapeles.")
+
+    def clear_conversation(self):
+        self.txt_input.delete("1.0", tk.END)
+        self.txt_output.config(state=tk.NORMAL)
+        self.txt_output.delete("1.0", tk.END)
+        self.txt_output.config(state=tk.DISABLED)
+        for widget in self.voice_container.winfo_children():
+            widget.destroy()
+        self.characters = []
+        self.parsed_lines = []
+        self.character_vars = {}
+        self.update_progress_ui(0, 0)
+        self.populate_reference()
+        self.set_status("Conversaci\u00f3n limpiada.")
+
     def open_voice_manager(self):
         VoiceManagerWindow(self.root, self)
+
+    def open_voice_catalog(self):
+        VoiceManagerWindow(self.root, self, focus="catalog")
 
     def get_formatted_text(self):
         if not hasattr(self, "parsed_lines"):
@@ -1152,12 +1194,13 @@ class UpdateCenterWindow:
 
 
 class VoiceManagerWindow:
-    def __init__(self, parent, app):
+    def __init__(self, parent, app, focus=None):
         self.app = app
+        self.focus = focus
         self.win = tk.Toplevel(parent)
         self.win.title("Gestión de voces - Voicez Nova")
-        self.win.geometry("780x640")
-        self.win.minsize(700, 560)
+        self.win.geometry("860x820")
+        self.win.minsize(760, 680)
         self.win.configure(bg=theme.BG)
         self.win.resizable(True, True)
         self.win.transient(parent)
@@ -1165,8 +1208,11 @@ class VoiceManagerWindow:
         theme.configure_styles(self.win)
 
         self.voice_rows = []
+        self._catalog_card = None
         self.build_gui()
-        self._center_on_parent(parent, 820, 760)
+        self._center_on_parent(parent, 860, 820)
+        if self.focus == "catalog":
+            self.win.after(200, self._scroll_to_catalog)
 
     def _center_on_parent(self, parent, width, height):
         parent.update_idletasks()
@@ -1205,8 +1251,10 @@ class VoiceManagerWindow:
 
         tk.Frame(self.win, bg=theme.BORDER, height=1).pack(fill=tk.X)
 
-        content = tk.Frame(self.win, bg=theme.BG)
-        content.pack(fill=tk.BOTH, expand=True, padx=18, pady=14)
+        scroll = theme.ScrollFrame(self.win, bg=theme.BG)
+        scroll.pack(fill=tk.BOTH, expand=True, padx=18, pady=14)
+        scroll.bind_wheel_tree()
+        content = scroll.inner
 
         installed_card = theme.Card(
             content,
@@ -1227,6 +1275,8 @@ class VoiceManagerWindow:
                  anchor=tk.W).pack(side=tk.LEFT)
         theme.button(installed_actions, "Probar seleccionada", self.preview_selected,
                      kind="primary", small=True).pack(side=tk.RIGHT)
+        theme.button(installed_actions, "Gestionar / refrescar", self.refresh_installed_list,
+                     kind="secondary", small=True).pack(side=tk.RIGHT, padx=(0, 8))
 
         # --- Catálogo (tipo tienda) ---
         catalog_card = theme.Card(
@@ -1235,6 +1285,8 @@ class VoiceManagerWindow:
             subtitle="Descarga voces SAPI5. La previsualizaci\u00f3n se activar\u00e1 cuando haya muestra.",
         )
         catalog_card.pack(fill=tk.BOTH, expand=True, pady=(14, 0))
+        self._catalog_card = catalog_card
+        self._scroll = scroll
 
         filters = tk.Frame(catalog_card.body, bg=theme.CARD)
         filters.pack(fill=tk.X, pady=(0, 8))
@@ -1244,7 +1296,7 @@ class VoiceManagerWindow:
         self.catalog_lang_var = tk.StringVar(value="Todos")
         self.catalog_lang_menu = tk.OptionMenu(filters, self.catalog_lang_var, "Todos")
         self.catalog_lang_menu.config(bg=theme.INPUT, fg=theme.TEXT, font=theme.font(8),
-                                      highlightthickness=0, bd=0, activebackground=theme.HOVER)
+                                      highlightthickness=0, bd=0, activebackground=theme.ELEVATED)
         self.catalog_lang_menu["menu"].config(bg=theme.INPUT, fg=theme.TEXT)
         self.catalog_lang_menu.pack(side=tk.LEFT, padx=(6, 14))
 
@@ -1253,7 +1305,7 @@ class VoiceManagerWindow:
         self.catalog_gender_var = tk.StringVar(value="Todos")
         self.catalog_gender_menu = tk.OptionMenu(filters, self.catalog_gender_var, "Todos", "Hombre", "Mujer")
         self.catalog_gender_menu.config(bg=theme.INPUT, fg=theme.TEXT, font=theme.font(8),
-                                        highlightthickness=0, bd=0, activebackground=theme.HOVER)
+                                        highlightthickness=0, bd=0, activebackground=theme.ELEVATED)
         self.catalog_gender_menu["menu"].config(bg=theme.INPUT, fg=theme.TEXT)
         self.catalog_gender_menu.pack(side=tk.LEFT, padx=(6, 14))
 
@@ -1311,9 +1363,17 @@ class VoiceManagerWindow:
         self._refresh_catalog_filters()
         self.render_catalog()
         self.refresh_installed_list()
+        # segunda pasada por si el hilo de refresco terminó antes de montar el catálogo
+        self.win.after(400, self.render_catalog)
+        self.win.after(1200, self.render_catalog)
 
     def refresh_installed_list(self):
-        self.installed_listbox.delete(0, tk.END)
+        # Mostrar de inmediato las voces que la app ya detectó (sin esperar al hilo)
+        if getattr(self.app, "voices", None):
+            self._populate_list([v[0] for v in self.app.voices], rerender=True)
+        else:
+            self.installed_listbox.delete(0, tk.END)
+            self.installed_listbox.insert(tk.END, "Detectando voces...")
         t = threading.Thread(target=self._refresh_thread, daemon=True)
         t.start()
 
@@ -1322,25 +1382,42 @@ class VoiceManagerWindow:
         if SAPI_AVAILABLE:
             try:
                 pythoncom.CoInitialize()
-                speaker = win32com.client.Dispatch("SAPI.SpVoice")
-                for v in speaker.GetVoices():
-                    voices.append(v.GetDescription())
-                speaker = None
-                pythoncom.CoUninitialize()
+                try:
+                    speaker = win32com.client.Dispatch("SAPI.SpVoice")
+                    for v in speaker.GetVoices():
+                        voices.append(v.GetDescription())
+                finally:
+                    try:
+                        pythoncom.CoUninitialize()
+                    except Exception:
+                        pass
             except Exception:
-                voices = ["Error al detectar voces"]
+                # Si falla la detección en hilo, usar las voces ya conocidas
+                voices = [v[0] for v in getattr(self.app, "voices", [])] or ["Error al detectar voces"]
         else:
             voices = ["pywin32 no instalado"]
 
-        self.win.after(0, lambda: self._populate_list(voices))
+        try:
+            self.win.after(0, lambda: self._populate_list(voices, rerender=True))
+        except Exception:
+            pass
 
-    def _populate_list(self, voices):
-        self.installed_listbox.delete(0, tk.END)
-        if not voices:
-            self.installed_listbox.insert(tk.END, "(No hay voces SAPI5 detectadas)")
-        else:
-            for v in voices:
-                self.installed_listbox.insert(tk.END, v)
+    def _populate_list(self, voices, rerender=True):
+        try:
+            self.installed_listbox.delete(0, tk.END)
+            if not voices:
+                self.installed_listbox.insert(tk.END, "(No hay voces SAPI5 detectadas)")
+            else:
+                for v in voices:
+                    self.installed_listbox.insert(tk.END, v)
+        except Exception:
+            return
+        # refrescar catálogo para marcar voces instaladas
+        if rerender:
+            try:
+                self.render_catalog()
+            except Exception:
+                pass
 
     def preview_selected(self):
         sel = self.installed_listbox.curselection()
@@ -1374,12 +1451,12 @@ class VoiceManagerWindow:
                 pass
 
     def open_windows_speech(self):
-        import subprocess
         try:
-            subprocess.run("start ms-settings:speech", shell=True, creationflags=subprocess.CREATE_NO_WINDOW)
+            os.startfile("ms-settings:speech")
         except Exception:
             try:
-                subprocess.run("control.exe /name Microsoft.Speech", shell=True, creationflags=subprocess.CREATE_NO_WINDOW)
+                subprocess.Popen(["control.exe", "/name", "Microsoft.Speech"],
+                                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
             except Exception:
                 messagebox.showinfo("Abrir manualmente",
                                     "Ve a: Configuracion > Hora e idioma > Voz\nahi puedes agregar voces adicionales.")
@@ -1401,47 +1478,210 @@ class VoiceManagerWindow:
         # Catálogo local. "download_url" apunta a la fuente oficial (no se alojan instaladores aquí).
         # "preview_url": cuando exista una muestra corta, se pondrá aquí; mientras tanto el botón queda gris.
         arch = "x64" if sys.maxsize > 2**32 else "x86"
-        rhvoice_url = "https://rhvoice.org/download/"
+        rhvoice_dl = "https://rhvoice.org/download/"
+        rhvoice_langs = "https://rhvoice.org/languages/"
         return [
+            # ===== Español =====
             {
-                "name": "RHVoice - Mateo",
+                "name": "RHVoice - Mateo (Español Latino)",
                 "language": "Español (Latinoamérica)",
                 "gender": "Hombre",
                 "engine": "RHVoice (SAPI5)",
                 "arch": "x64/x86",
                 "preview_url": "",
                 "download_url": "https://github.com/RHVoice/mateo-spa/releases/latest",
-                "notes": "Voz española latinoamericana. Instala el paquete para Windows (SAPI5).",
+                "match": "mateo",
+                "notes": "Voz masculina latinoamericana. Paquete SAPI5 para Windows.",
             },
             {
-                "name": "RHVoice - Español (paquete de idioma)",
+                "name": "Microsoft - Helena (Español España)",
+                "language": "Español (España)",
+                "gender": "Mujer",
+                "engine": "Microsoft SAPI5",
+                "arch": arch,
+                "preview_url": "",
+                "download_url": "ms-settings:speech",
+                "match": "helena",
+                "notes": "Voz del sistema Windows (si está instalada). También se puede agregar desde Configuración de voz.",
+            },
+            {
+                "name": "Microsoft - Sabina (Español México)",
+                "language": "Español (México)",
+                "gender": "Mujer",
+                "engine": "Microsoft SAPI5",
+                "arch": arch,
+                "preview_url": "",
+                "download_url": "ms-settings:speech",
+                "match": "sabina",
+                "notes": "Voz del sistema Windows. Se agrega desde Configuración > Hora e idioma > Voz.",
+            },
+            {
+                "name": "RHVoice - Más voces en español",
                 "language": "Español",
                 "gender": "Hombre/Mujer",
                 "engine": "RHVoice (SAPI5)",
                 "arch": "x64/x86",
                 "preview_url": "",
-                "download_url": rhvoice_url,
-                "notes": "Instalador de RHVoice con voces en español. Elige la voz durante la instalación.",
+                "download_url": rhvoice_dl,
+                "match": None,
+                "notes": "Instalador de RHVoice: elige voces en español durante la instalación.",
+            },
+
+            # ===== Inglés =====
+            {
+                "name": "RHVoice - Alan (English Scotland)",
+                "language": "Inglés",
+                "gender": "Hombre",
+                "engine": "RHVoice (SAPI5)",
+                "arch": "x64/x86",
+                "preview_url": "",
+                "download_url": "https://rhvoice.org/en-voices/",
+                "match": "alan",
+                "notes": "Voz masculina (escocés). Descarga el instalador SAPI5 para Windows.",
+            },
+            {
+                "name": "RHVoice - BDL (American English)",
+                "language": "Inglés (EE. UU.)",
+                "gender": "Hombre",
+                "engine": "RHVoice (SAPI5)",
+                "arch": "x64/x86",
+                "preview_url": "",
+                "download_url": "https://rhvoice.org/en-voices/",
+                "match": "bdl",
+                "notes": "Voz masculina estadounidense. Instalador SAPI5 para Windows.",
+            },
+            {
+                "name": "RHVoice - SLT (American English)",
+                "language": "Inglés (EE. UU.)",
+                "gender": "Mujer",
+                "engine": "RHVoice (SAPI5)",
+                "arch": "x64/x86",
+                "preview_url": "",
+                "download_url": "https://rhvoice.org/en-voices/",
+                "match": "slt",
+                "notes": "Voz femenina estadounidense. Instalador SAPI5 para Windows.",
+            },
+            {
+                "name": "RHVoice - CLB (American English)",
+                "language": "Inglés (EE. UU.)",
+                "gender": "Mujer",
+                "engine": "RHVoice (SAPI5)",
+                "arch": "x64/x86",
+                "preview_url": "",
+                "download_url": "https://rhvoice.org/en-voices/",
+                "match": "clb",
+                "notes": "Voz femenina estadounidense. Instalador SAPI5 para Windows.",
+            },
+            {
+                "name": "Microsoft - David / Zira / Mark (English)",
+                "language": "Inglés (EE. UU.)",
+                "gender": "Hombre/Mujer",
+                "engine": "Microsoft SAPI5",
+                "arch": arch,
+                "preview_url": "",
+                "download_url": "ms-settings:speech",
+                "match": None,
+                "notes": "Voces del sistema Windows (David/Zira/Mark). Se agregan desde Configuración de voz.",
+            },
+
+            # ===== Portugués =====
+            {
+                "name": "RHVoice - Letícia (Português Brasil)",
+                "language": "Portugués (Brasil)",
+                "gender": "Mujer",
+                "engine": "RHVoice (SAPI5)",
+                "arch": "x64/x86",
+                "preview_url": "",
+                "download_url": "https://github.com/RHVoice/Leticia-F123/releases/latest",
+                "match": "leticia",
+                "notes": "Voz femenina portuguesa brasileña. Paquete SAPI5 para Windows.",
+            },
+
+            # ===== Francés =====
+            {
+                "name": "RHVoice - Français (voces RHVoice)",
+                "language": "Francés",
+                "gender": "Hombre/Mujer",
+                "engine": "RHVoice (SAPI5)",
+                "arch": "x64/x86",
+                "preview_url": "",
+                "download_url": rhvoice_dl,
+                "match": None,
+                "notes": "Voces francesas de RHVoice (SAPI5). Descarga desde la página oficial.",
+            },
+
+            # ===== Ruso =====
+            {
+                "name": "RHVoice - Русский (voces RHVoice)",
+                "language": "Ruso",
+                "gender": "Hombre/Mujer",
+                "engine": "RHVoice (SAPI5)",
+                "arch": "x64/x86",
+                "preview_url": "",
+                "download_url": rhvoice_dl,
+                "match": None,
+                "notes": "Voces rusas de RHVoice (SAPI5), incluye varias voces masculinas y femeninas.",
+            },
+
+            # ===== Polaco =====
+            {
+                "name": "RHVoice - Polski (voces RHVoice)",
+                "language": "Polaco",
+                "gender": "Hombre/Mujer",
+                "engine": "RHVoice (SAPI5)",
+                "arch": "x64/x86",
+                "preview_url": "",
+                "download_url": rhvoice_dl,
+                "match": None,
+                "notes": "Voces polacas de RHVoice (SAPI5).",
+            },
+
+            # ===== Ucraniano =====
+            {
+                "name": "RHVoice - Українська (voces RHVoice)",
+                "language": "Ucraniano",
+                "gender": "Hombre/Mujer",
+                "engine": "RHVoice (SAPI5)",
+                "arch": "x64/x86",
+                "preview_url": "",
+                "download_url": rhvoice_dl,
+                "match": None,
+                "notes": "Voces ucranianas de RHVoice (SAPI5).",
+            },
+
+            # ===== Otros / Multilenguaje =====
+            {
+                "name": "RHVoice - Más idiomas (catálogo completo)",
+                "language": "Otros idiomas",
+                "gender": "Hombre/Mujer",
+                "engine": "RHVoice (SAPI5)",
+                "arch": "x64/x86",
+                "preview_url": "",
+                "download_url": rhvoice_langs,
+                "match": None,
+                "notes": "RHVoice incluye: albanés, croata, checo, esperanto, georgiano, kirguís, macedonio, eslovaco, tártaro, uzbeko y más.",
             },
             {
                 "name": "Microsoft Windows - Voces del sistema",
-                "language": "Según tu Windows",
+                "language": "Varios",
                 "gender": "Hombre/Mujer",
-                "engine": "Windows (SAPI5)",
-                "arch": "x64/x86",
+                "engine": "Microsoft SAPI5",
+                "arch": arch,
                 "preview_url": "",
                 "download_url": "ms-settings:speech",
-                "notes": "Abre Configuración de Windows para agregar voces de idioma.",
+                "match": None,
+                "notes": "Abre Configuración de Windows para agregar voces del sistema (muchos idiomas y géneros).",
             },
             {
                 "name": "NaturalVoiceSAPIAdapter (voces neurales)",
                 "language": "Varios",
                 "gender": "Hombre/Mujer",
-                "engine": "SAPI5 (avanzado)",
-                "arch": arch,
+                "engine": "SAPI5 (puente)",
+                "arch": "x64/x86",
                 "preview_url": "",
-                "download_url": "https://github.com/gexgd0419/NaturalVoiceSAPIAdapter/releases/latest",
-                "notes": "Convierte voces naturales de Microsoft en SAPI5. Instalación avanzada.",
+                "download_url": "https://github.com/gexgd0419/NaturalVoiceSAPIAdapter/releases",
+                "match": "natural",
+                "notes": "Usa voces neurales de Microsoft (Edge/Natural) como SAPI5. Gran variedad de idiomas y voces.",
             },
         ]
 
@@ -1454,11 +1694,29 @@ class VoiceManagerWindow:
         if self.catalog_lang_var.get() not in (["Todos"] + langs):
             self.catalog_lang_var.set("Todos")
 
+    def _installed_voice_names(self):
+        names = []
+        try:
+            for i in range(self.installed_listbox.size()):
+                names.append(self.installed_listbox.get(i).lower())
+        except Exception:
+            pass
+        return names
+
+    def _is_voice_installed(self, voice, installed_names):
+        # Heurística simple: si el nombre clave de la voz aparece en alguna voz SAPI instalada.
+        key = (voice.get("match") or voice.get("name") or "").lower()
+        # para entradas genéricas no marcar como instaladas por nombre
+        if voice.get("match") is None:
+            return False
+        return any(key in n for n in installed_names)
+
     def render_catalog(self):
         for w in self.catalog_container.winfo_children():
             w.destroy()
         lang = self.catalog_lang_var.get()
         gender = self.catalog_gender_var.get()
+        installed_names = self._installed_voice_names()
         for v in self.catalog_voices:
             if lang != "Todos" and v["language"] != lang:
                 continue
@@ -1467,12 +1725,12 @@ class VoiceManagerWindow:
                 continue
             if gender == "Mujer" and g not in ("Mujer", "Hombre/Mujer"):
                 continue
-            self._create_catalog_row(v)
+            self._create_catalog_row(v, installed=self._is_voice_installed(v, installed_names))
         if not self.catalog_container.winfo_children():
             tk.Label(self.catalog_container, text="No hay voces para ese filtro.",
                      bg=theme.CARD, fg=theme.TEXT_MUTED, font=theme.font(9)).pack(anchor="w", pady=8)
 
-    def _create_catalog_row(self, voice):
+    def _create_catalog_row(self, voice, installed=False):
         row = tk.Frame(self.catalog_container, bg=theme.INPUT,
                        highlightthickness=1, highlightbackground=theme.BORDER)
         row.pack(fill=tk.X, pady=(0, 6))
@@ -1480,9 +1738,11 @@ class VoiceManagerWindow:
         info = tk.Frame(row, bg=theme.INPUT)
         info.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=10, pady=7)
 
-        title = f"{voice['name']}  ·  {voice['gender']}"
+        status = "  [Instalada]" if installed else ""
+        title = f"{voice['name']}  ·  {voice['gender']}{status}"
+        title_color = theme.SUCCESS if installed else theme.TEXT
         tk.Label(info, text=title, font=theme.font(9, "bold"),
-                 bg=theme.INPUT, fg=theme.TEXT, anchor=tk.W).pack(fill=tk.X)
+                 bg=theme.INPUT, fg=title_color, anchor=tk.W).pack(fill=tk.X)
         meta = f"{voice['language']}  ·  {voice['engine']}  ·  {voice['arch']}"
         tk.Label(info, text=meta, font=theme.font(8),
                  bg=theme.INPUT, fg=theme.TEXT_MUTED, anchor=tk.W).pack(fill=tk.X, pady=(1, 0))
@@ -1527,6 +1787,22 @@ class VoiceManagerWindow:
         import webbrowser
         webbrowser.open(url)
         self.catalog_status.config(text=f"Abriendo descarga: {voice['name']}")
+
+    def _scroll_to_catalog(self):
+        # Lleva la vista al catálogo cuando se abre desde el botón "Catálogo de voces"
+        try:
+            if getattr(self, "_catalog_card", None) is not None:
+                self._catalog_card.update_idletasks()
+                # mover canvas al inicio del widget de catálogo
+                canvas = self._scroll.canvas
+                bbox = canvas.bbox("all")
+                if not bbox:
+                    return
+                total = max(1, bbox[3] - bbox[1])
+                target = self._catalog_card.winfo_y()
+                canvas.yview_moveto(max(0.0, min(1.0, target / total)))
+        except Exception:
+            pass
 
 
 def set_app_icon(root):

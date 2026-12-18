@@ -24,7 +24,7 @@ import urllib.request
 import ui_theme as theme
 
 APP_NAME = "Voicez Nova"
-APP_VERSION = "1.0.3"
+APP_VERSION = "1.0.4"
 GITHUB_REPO = "YongllyPM/Voicez-Nova"
 GITHUB_RELEASES_API = f"https://api.github.com/repos/{GITHUB_REPO}/releases"
 
